@@ -1,0 +1,172 @@
+export interface CheckResult {
+  isAlive: boolean;
+  statusCode: number | null;
+  latencyMs: number;
+  errorMessage: string | null;
+}
+
+export interface ProjectRow {
+  id: number;
+  name: string;
+  url: string;
+  category: string;
+  description: string;
+  is_alive: number | null;
+  status_code: number | null;
+  latency_ms: number | null;
+  error_message: string | null;
+  last_checked_at: string | null;
+}
+
+// Keep each cron run safely below Cloudflare Workers Free Tier's 50 subrequest limit.
+export const MAX_BATCH_SIZE = 20;
+
+/**
+ * Checks whether a project URL responds with a healthy HTTP status (200-399).
+ * Uses HEAD first for minimal bandwidth and falls back to GET on 405/501.
+ */
+export async function checkProjectUrl(
+  url: string,
+  timeoutMs = 8000,
+  fetchImpl: typeof fetch = fetch
+): Promise<CheckResult> {
+  const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    let response = await fetchImpl(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'BetterGov-Status-Monitor/1.0' },
+    });
+
+    if (response.status === 405 || response.status === 501) {
+      response = await fetchImpl(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'BetterGov-Status-Monitor/1.0' },
+      });
+    }
+
+    const latencyMs = Date.now() - start;
+    const isAlive = response.status >= 200 && response.status < 400;
+
+    return {
+      isAlive,
+      statusCode: response.status,
+      latencyMs,
+      errorMessage: isAlive ? null : `HTTP ${response.status} ${response.statusText}`.trim(),
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - start;
+    const message =
+      err instanceof Error
+        ? err.name === 'AbortError'
+          ? `Timeout after ${timeoutMs}ms`
+          : err.message
+        : 'Unknown network error';
+
+    return {
+      isAlive: false,
+      statusCode: null,
+      latencyMs,
+      errorMessage: message,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Checks up to `batchSize` projects (oldest checked first) and persists results to D1.
+ */
+export async function runCheckBatch(
+  db: D1Database,
+  batchSize = MAX_BATCH_SIZE,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ checked: number; alive: number; dead: number }> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, name, url, category, description, is_alive, status_code, latency_ms, error_message, last_checked_at
+       FROM projects
+       ORDER BY last_checked_at ASC NULLS FIRST, id ASC
+       LIMIT ?1`
+    )
+    .bind(batchSize)
+    .all<ProjectRow>();
+
+  if (!results || results.length === 0) {
+    return { checked: 0, alive: 0, dead: 0 };
+  }
+
+  const checks = await Promise.all(
+    results.map(async (project) => ({
+      project,
+      result: await checkProjectUrl(project.url, 8000, fetchImpl),
+    }))
+  );
+
+  const nowIso = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  let alive = 0;
+  let dead = 0;
+
+  for (const { project, result } of checks) {
+    const aliveInt = result.isAlive ? 1 : 0;
+    if (result.isAlive) {
+      alive += 1;
+    } else {
+      dead += 1;
+    }
+
+    statements.push(
+      db
+        .prepare(
+          `UPDATE projects
+           SET is_alive = ?1,
+               status_code = ?2,
+               latency_ms = ?3,
+               error_message = ?4,
+               last_checked_at = ?5,
+               updated_at = datetime('now')
+           WHERE id = ?6`
+        )
+        .bind(
+          aliveInt,
+          result.statusCode,
+          result.latencyMs,
+          result.errorMessage,
+          nowIso,
+          project.id
+        )
+    );
+
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO check_logs (project_id, is_alive, status_code, latency_ms, error_message, checked_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        )
+        .bind(
+          project.id,
+          aliveInt,
+          result.statusCode,
+          result.latencyMs,
+          result.errorMessage,
+          nowIso
+        )
+    );
+  }
+
+  // Prune logs older than 30 days to keep D1 storage well within Free Tier limits
+  statements.push(
+    db.prepare(`DELETE FROM check_logs WHERE checked_at < datetime('now', '-30 days')`)
+  );
+
+  await db.batch(statements);
+
+  return { checked: checks.length, alive, dead };
+}
