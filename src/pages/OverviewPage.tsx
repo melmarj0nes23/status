@@ -295,6 +295,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
         name: string;
         portals: number;
         aliveNow: number;
+        downNow: number;
         totalChecks: number;
         aliveChecks: number;
         deadChecks: number;
@@ -308,6 +309,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
         name: cat,
         portals: 0,
         aliveNow: 0,
+        downNow: 0,
         totalChecks: 0,
         aliveChecks: 0,
         deadChecks: 0,
@@ -315,6 +317,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
       };
       row.portals += 1;
       if (p.is_alive === 1) row.aliveNow += 1;
+      if (p.is_alive === 0) row.downNow += 1;
       row.totalChecks += p.total_checks || 0;
       row.aliveChecks += p.alive_checks || 0;
       row.deadChecks += p.dead_checks || 0;
@@ -694,6 +697,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
                   <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3">
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3 text-right">Portals</th>
+                    <th className="px-4 py-3 text-right">Count</th>
                     <th className="px-4 py-3 text-right">Avail %</th>
                     <th className="px-4 py-3 text-right">Down %</th>
                     <th className="px-4 py-3 text-right">Avg ms</th>
@@ -716,6 +720,14 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
                         </td>
                         <td className="px-4 py-3 text-right font-mono-ed text-xs tabular-nums text-ed-ink-2">
                           {cat.portals}
+                        </td>
+                        <td
+                          className={cn(
+                            'px-4 py-3 text-right font-mono-ed text-xs tabular-nums',
+                            cat.downNow > 0 ? 'text-ed-red-ink font-semibold' : 'text-ed-ink-3'
+                          )}
+                        >
+                          {cat.downNow}
                         </td>
                         <td
                           className={cn(
@@ -744,6 +756,14 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
                   <tr className="border-t border-ed-ink bg-ed-paper-2 font-mono-ed text-xs font-semibold tabular-nums text-ed-ink">
                     <td className="px-4 py-3 uppercase tracking-[0.12em]">Total / Overall</td>
                     <td className="px-4 py-3 text-right">{metrics.portalsCount}</td>
+                    <td
+                      className={cn(
+                        'px-4 py-3 text-right',
+                        metrics.currentlyDown > 0 ? 'text-ed-red-ink' : 'text-ed-ink-3'
+                      )}
+                    >
+                      {metrics.currentlyDown}
+                    </td>
                     <td className="px-4 py-3 text-right text-success-700">
                       {metrics.availabilityPct != null ? `${metrics.availabilityPct}%` : '—'}
                     </td>
