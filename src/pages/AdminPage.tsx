@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { Button, Container, Eyebrow, Flag, Notice, SectionHeader } from '../components/ui';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Lock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Button, Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
 
 export interface AdminProject {
   id: number;
@@ -40,6 +40,8 @@ export function AdminPage({
   const [adminToken, setAdminToken] = useState<string>(
     () => sessionStorage.getItem('bg_admin_token') ?? ''
   );
+  const [unlocked, setUnlocked] = useState<boolean>(isLocalhost);
+  const [verifying, setVerifying] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -53,12 +55,95 @@ export function AdminPage({
     null
   );
 
-  const authHeaders = (): Record<string, string> => {
+  useEffect(() => {
+    if (isLocalhost) {
+      setUnlocked(true);
+      return;
+    }
+    const saved = sessionStorage.getItem('bg_admin_token');
+    if (!saved) {
+      setUnlocked(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/verify', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${saved}` },
+        });
+        if (!cancelled) {
+          if (res.ok) {
+            setUnlocked(true);
+          } else {
+            sessionStorage.removeItem('bg_admin_token');
+            setAdminToken('');
+            setUnlocked(false);
+          }
+        }
+      } catch {
+        if (!cancelled) setUnlocked(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLocalhost]);
+
+  const authHeaders = (tokenOverride?: string): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (adminToken.trim()) {
-      headers.Authorization = `Bearer ${adminToken.trim()}`;
+    const token = (tokenOverride ?? adminToken).trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
     return headers;
+  };
+
+  const handleUnlock = async (e: FormEvent) => {
+    e.preventDefault();
+    const token = adminToken.trim();
+    if (!token) {
+      setFeedback({ type: 'error', message: 'Please enter your ADMIN_SECRET token.' });
+      return;
+    }
+    try {
+      setVerifying(true);
+      setFeedback(null);
+      const res = await fetch('/api/admin/verify', {
+        method: 'POST',
+        headers: authHeaders(token),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(body.error ?? `Verification failed (${res.status})`);
+      }
+      sessionStorage.setItem('bg_admin_token', token);
+      setUnlocked(true);
+    } catch (err) {
+      sessionStorage.removeItem('bg_admin_token');
+      setUnlocked(false);
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Invalid admin token.',
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleLock = () => {
+    sessionStorage.removeItem('bg_admin_token');
+    setAdminToken('');
+    setUnlocked(false);
+    resetForm();
+    setFeedback(null);
+  };
+
+  const handleAuthFailure = (status: number) => {
+    if (status === 401 || status === 403) {
+      sessionStorage.removeItem('bg_admin_token');
+      setUnlocked(false);
+    }
   };
 
   const resetForm = () => {
@@ -67,15 +152,6 @@ export function AdminPage({
     setUrl('');
     setCategory('Civic Tech');
     setDescription('');
-  };
-
-  const handleTokenChange = (value: string) => {
-    setAdminToken(value);
-    if (value.trim()) {
-      sessionStorage.setItem('bg_admin_token', value.trim());
-    } else {
-      sessionStorage.removeItem('bg_admin_token');
-    }
   };
 
   const handleRefreshNow = async () => {
@@ -91,6 +167,7 @@ export function AdminPage({
         batchResult?: { checked: number; alive: number; dead: number };
       };
       if (!res.ok) {
+        handleAuthFailure(res.status);
         throw new Error(body.error ?? `Refresh failed (${res.status})`);
       }
       await onProjectsChanged();
@@ -128,6 +205,7 @@ export function AdminPage({
 
       const body = (await res.json()) as { error?: string; project?: AdminProject };
       if (!res.ok) {
+        handleAuthFailure(res.status);
         throw new Error(body.error ?? `Save failed (${res.status})`);
       }
 
@@ -172,6 +250,7 @@ export function AdminPage({
       });
       const body = (await res.json()) as { error?: string };
       if (!res.ok) {
+        handleAuthFailure(res.status);
         throw new Error(body.error ?? `Delete failed (${res.status})`);
       }
       if (editingId === project.id) {
@@ -208,43 +287,32 @@ export function AdminPage({
               </p>
             </div>
 
-            <Button
-              type="button"
-              variant="solid"
-              size="md"
-              onClick={handleRefreshNow}
-              disabled={checking}
-            >
-              <RefreshCw size={15} className={checking ? 'animate-spin' : ''} aria-hidden="true" />
-              <span>{checking ? 'Running check...' : 'Refresh check batch'}</span>
-            </Button>
+            {unlocked && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="solid"
+                  size="md"
+                  onClick={handleRefreshNow}
+                  disabled={checking}
+                >
+                  <RefreshCw size={15} className={checking ? 'animate-spin' : ''} aria-hidden="true" />
+                  <span>{checking ? 'Running check...' : 'Refresh check batch'}</span>
+                </Button>
+                {!isLocalhost && (
+                  <Button type="button" variant="ghost" size="md" onClick={handleLock}>
+                    <Lock size={15} aria-hidden="true" />
+                    <span>Lock</span>
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </Container>
       </section>
 
       <section className="mt-12 max-md:mt-8">
         <Container>
-          {!isLocalhost && (
-            <Notice
-              eyebrow="Production Authentication"
-              title="Admin token required"
-              className="mb-8"
-            >
-              <p className="mb-3">
-                Enter your <code className="font-mono-ed text-xs">ADMIN_SECRET</code> token to
-                authorize changes and manual refreshes in production.
-              </p>
-              <input
-                type="password"
-                value={adminToken}
-                onChange={(e) => handleTokenChange(e.target.value)}
-                placeholder="Paste ADMIN_SECRET token"
-                aria-label="Admin token"
-                className="h-11 w-full max-w-md border border-ed-ink bg-white px-3.5 font-mono-ed text-sm text-ed-ink placeholder:text-ed-ink-4"
-              />
-            </Notice>
-          )}
-
           {feedback && (
             <div
               role="status"
@@ -258,222 +326,261 @@ export function AdminPage({
             </div>
           )}
 
-          {/* Add / Edit Form */}
-          <div className="mb-12 border border-ed-ink bg-white p-6 max-md:p-5">
-            <SectionHeader
-              title={editingId ? 'Edit Project' : 'Add Project'}
-              meta={
-                <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                  {editingId ? `Editing ID #${editingId}` : 'New directory entry'}
-                </span>
-              }
-            />
+          {!unlocked ? (
+            <div className="mx-auto max-w-lg border border-ed-ink bg-white p-8 max-md:p-6">
+              <Eyebrow tone="navy">Restricted Access</Eyebrow>
+              <h2 className="mt-2 font-serif-ed text-2xl font-semibold text-ed-ink">
+                Unlock Admin Console
+              </h2>
+              <p className="mt-2 font-sans-ed text-sm leading-relaxed text-ed-ink-2">
+                Enter your <code className="font-mono-ed text-xs">ADMIN_SECRET</code> token to
+                manage projects and trigger manual health checks.
+              </p>
 
-            <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-5 max-md:grid-cols-1">
-              <div>
-                <label
-                  htmlFor="admin-project-name"
-                  className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
-                >
-                  Project Name
-                </label>
-                <input
-                  id="admin-project-name"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Budget Portal"
-                  className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-project-url"
-                  className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
-                >
-                  Project URL
-                </label>
-                <input
-                  id="admin-project-url"
-                  type="url"
-                  required
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://budget.bettergov.ph"
-                  className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-mono-ed text-sm text-ed-ink focus:border-ed-navy"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-project-category"
-                  className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
-                >
-                  Category
-                </label>
-                <select
-                  id="admin-project-category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-project-desc"
-                  className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
-                >
-                  Description
-                </label>
-                <input
-                  id="admin-project-desc"
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Short description of what this project does"
-                  className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
-                />
-              </div>
-
-              <div className="col-span-full flex flex-wrap items-center gap-3 pt-1">
-                <Button type="submit" variant="solid" size="md" disabled={submitting}>
-                  <Plus size={15} aria-hidden="true" />
-                  <span>
-                    {submitting
-                      ? 'Saving...'
-                      : editingId
-                        ? 'Save Changes'
-                        : 'Add Project'}
-                  </span>
+              <form onSubmit={handleUnlock} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="admin-secret-input"
+                    className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
+                  >
+                    Admin Token
+                  </label>
+                  <input
+                    id="admin-secret-input"
+                    type="password"
+                    required
+                    value={adminToken}
+                    onChange={(e) => setAdminToken(e.target.value)}
+                    placeholder="Paste ADMIN_SECRET"
+                    className="mt-1.5 h-11 w-full border border-ed-ink bg-white px-3.5 font-mono-ed text-sm text-ed-ink placeholder:text-ed-ink-4"
+                  />
+                </div>
+                <Button type="submit" variant="solid" size="md" disabled={verifying}>
+                  <Lock size={15} aria-hidden="true" />
+                  <span>{verifying ? 'Verifying...' : 'Unlock Console'}</span>
                 </Button>
+              </form>
+            </div>
+          ) : (
+            <>
+              {/* Add / Edit Form */}
+              <div className="mb-12 border border-ed-ink bg-white p-6 max-md:p-5">
+                <SectionHeader
+                  title={editingId ? 'Edit Project' : 'Add Project'}
+                  meta={
+                    <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
+                      {editingId ? `Editing ID #${editingId}` : 'New directory entry'}
+                    </span>
+                  }
+                />
 
-                {editingId && (
-                  <Button type="button" variant="ghost" size="md" onClick={resetForm}>
-                    Cancel Edit
-                  </Button>
-                )}
-              </div>
-            </form>
-          </div>
-
-          {/* Manage Existing Projects */}
-          <SectionHeader
-            title="Manage Projects"
-            meta={
-              <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                {projects.length} total entries
-              </span>
-            }
-          />
-
-          {/* Mobile Stacked List */}
-          <div className="md:hidden divide-y divide-ed-rule border-y border-ed-ink bg-white">
-            {projects.map((project) => (
-              <article key={project.id} className="py-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-serif-ed text-base font-semibold text-ed-ink">
-                      {project.name}
-                    </div>
-                    <div className="font-mono-ed text-[11px] text-ed-ink-3 break-all">
-                      {stripProtocol(project.url)}
-                    </div>
+                <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-5 max-md:grid-cols-1">
+                  <div>
+                    <label
+                      htmlFor="admin-project-name"
+                      className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
+                    >
+                      Project Name
+                    </label>
+                    <input
+                      id="admin-project-name"
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Budget Portal"
+                      className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
+                    />
                   </div>
-                  <Flag tone={project.is_alive === 1 ? 'success' : project.is_alive === 0 ? 'red' : 'default'}>
-                    {project.is_alive === 1 ? 'Alive' : project.is_alive === 0 ? 'Dead' : 'Pending'}
-                  </Flag>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleEdit(project)}
-                  >
-                    <Pencil size={13} aria-hidden="true" />
-                    <span>Edit</span>
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(project)}
-                    disabled={deletingId === project.id}
-                    className="inline-flex h-9 items-center gap-1.5 border border-ed-red px-3 font-sans-ed text-xs font-medium text-ed-red transition-colors hover:bg-ed-red hover:text-white cursor-pointer disabled:opacity-50"
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                    <span>{deletingId === project.id ? 'Deleting...' : 'Delete'}</span>
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                  <div>
+                    <label
+                      htmlFor="admin-project-url"
+                      className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
+                    >
+                      Project URL
+                    </label>
+                    <input
+                      id="admin-project-url"
+                      type="url"
+                      required
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://budget.bettergov.ph"
+                      className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-mono-ed text-sm text-ed-ink focus:border-ed-navy"
+                    />
+                  </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto border-y border-ed-ink">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
-                  <th className="px-4 py-3.5">Project</th>
-                  <th className="px-4 py-3.5">URL</th>
-                  <th className="px-4 py-3.5 text-center">Status</th>
-                  <th className="px-4 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ed-rule bg-white">
+                  <div>
+                    <label
+                      htmlFor="admin-project-category"
+                      className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
+                    >
+                      Category
+                    </label>
+                    <select
+                      id="admin-project-category"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
+                    >
+                      {CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-project-desc"
+                      className="block font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3"
+                    >
+                      Description
+                    </label>
+                    <input
+                      id="admin-project-desc"
+                      type="text"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Short description of what this project does"
+                      className="mt-1.5 h-11 w-full border border-ed-rule-strong bg-white px-3.5 font-sans-ed text-sm text-ed-ink focus:border-ed-navy"
+                    />
+                  </div>
+
+                  <div className="col-span-full flex flex-wrap items-center gap-3 pt-1">
+                    <Button type="submit" variant="solid" size="md" disabled={submitting}>
+                      <Plus size={15} aria-hidden="true" />
+                      <span>
+                        {submitting
+                          ? 'Saving...'
+                          : editingId
+                            ? 'Save Changes'
+                            : 'Add Project'}
+                      </span>
+                    </Button>
+
+                    {editingId && (
+                      <Button type="button" variant="ghost" size="md" onClick={resetForm}>
+                        Cancel Edit
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              </div>
+
+              {/* Manage Existing Projects */}
+              <SectionHeader
+                title="Manage Projects"
+                meta={
+                  <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
+                    {projects.length} total entries
+                  </span>
+                }
+              />
+
+              {/* Mobile Stacked List */}
+              <div className="md:hidden divide-y divide-ed-rule border-y border-ed-ink bg-white">
                 {projects.map((project) => (
-                  <tr key={project.id} className="transition-colors hover:bg-ed-paper-2/60">
-                    <td className="px-4 py-3.5 align-middle">
-                      <div className="font-serif-ed text-base font-semibold text-ed-ink">
-                        {project.name}
+                  <article key={project.id} className="py-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-serif-ed text-base font-semibold text-ed-ink">
+                          {project.name}
+                        </div>
+                        <div className="font-mono-ed text-[11px] text-ed-ink-3 break-all">
+                          {stripProtocol(project.url)}
+                        </div>
                       </div>
-                      <div className="mt-0.5 font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                        {project.category}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 align-middle font-mono-ed text-xs text-ed-ink-2">
-                      {stripProtocol(project.url)}
-                    </td>
-                    <td className="px-4 py-3.5 align-middle text-center">
                       <Flag tone={project.is_alive === 1 ? 'success' : project.is_alive === 0 ? 'red' : 'default'}>
                         {project.is_alive === 1 ? 'Alive' : project.is_alive === 0 ? 'Dead' : 'Pending'}
                       </Flag>
-                    </td>
-                    <td className="px-4 py-3.5 align-middle text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleEdit(project)}
-                        >
-                          <Pencil size={13} aria-hidden="true" />
-                          <span>Edit</span>
-                        </Button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(project)}
-                          disabled={deletingId === project.id}
-                          className="inline-flex h-9 items-center gap-1.5 border border-ed-red px-3 font-sans-ed text-xs font-medium text-ed-red transition-colors hover:bg-ed-red hover:text-white cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                          <span>{deletingId === project.id ? 'Deleting...' : 'Delete'}</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleEdit(project)}
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                        <span>Edit</span>
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(project)}
+                        disabled={deletingId === project.id}
+                        className="inline-flex h-9 items-center gap-1.5 border border-ed-red px-3 font-sans-ed text-xs font-medium text-ed-red transition-colors hover:bg-ed-red hover:text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>{deletingId === project.id ? 'Deleting...' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  </article>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto border-y border-ed-ink">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
+                      <th className="px-4 py-3.5">Project</th>
+                      <th className="px-4 py-3.5">URL</th>
+                      <th className="px-4 py-3.5 text-center">Status</th>
+                      <th className="px-4 py-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ed-rule bg-white">
+                    {projects.map((project) => (
+                      <tr key={project.id} className="transition-colors hover:bg-ed-paper-2/60">
+                        <td className="px-4 py-3.5 align-middle">
+                          <div className="font-serif-ed text-base font-semibold text-ed-ink">
+                            {project.name}
+                          </div>
+                          <div className="mt-0.5 font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
+                            {project.category}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle font-mono-ed text-xs text-ed-ink-2">
+                          {stripProtocol(project.url)}
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-center">
+                          <Flag tone={project.is_alive === 1 ? 'success' : project.is_alive === 0 ? 'red' : 'default'}>
+                            {project.is_alive === 1 ? 'Alive' : project.is_alive === 0 ? 'Dead' : 'Pending'}
+                          </Flag>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEdit(project)}
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                              <span>Edit</span>
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(project)}
+                              disabled={deletingId === project.id}
+                              className="inline-flex h-9 items-center gap-1.5 border border-ed-red px-3 font-sans-ed text-xs font-medium text-ed-red transition-colors hover:bg-ed-red hover:text-white cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                              <span>{deletingId === project.id ? 'Deleting...' : 'Delete'}</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </Container>
       </section>
     </>

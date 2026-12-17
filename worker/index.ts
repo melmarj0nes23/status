@@ -150,6 +150,14 @@ export default {
       return jsonResponse(payload);
     }
 
+    if (url.pathname === '/api/admin/verify' && request.method === 'POST') {
+      const auth = checkAdminAuth(request, env, url);
+      if (!auth.ok) {
+        return jsonResponse({ error: auth.error }, auth.status);
+      }
+      return jsonResponse({ ok: true });
+    }
+
     if (url.pathname === '/api/check-now' && request.method === 'POST') {
       const auth = checkAdminAuth(request, env, url);
       if (!auth.ok) {
