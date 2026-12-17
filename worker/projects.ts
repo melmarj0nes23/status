@@ -54,6 +54,24 @@ export const SEED_PROJECTS: ProjectSeed[] = [
     category: 'Community',
     description: 'Directory of Philippine civic tech projects, open data reporting, and civil society organizations.',
   },
+  {
+    name: 'Budget Data API',
+    url: 'https://budget.bettergov.ph/api/v1',
+    category: 'Public API',
+    description: 'Public REST API for Philippine national budget data (GAA and NEP).',
+  },
+  {
+    name: 'Political Dynasties API',
+    url: 'https://dynasties.bettergov.ph/api/v1/persons',
+    category: 'Public API',
+    description: 'Read-only JSON API tracking Philippine election contests and political dynasties.',
+  },
+  {
+    name: 'Open Data Portal API',
+    url: 'https://data.bettergov.ph/api/v1/datasets',
+    category: 'Public API',
+    description: 'Public REST API for datasets published on data.bettergov.ph.',
+  },
 ];
 
 const EXCLUDED_HOSTS = new Set([
