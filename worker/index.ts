@@ -370,6 +370,43 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/incidents' && request.method === 'GET') {
+      const pageParam = Number(url.searchParams.get('page') || '1');
+      const page = Number.isFinite(pageParam) && pageParam >= 1 ? Math.floor(pageParam) : 1;
+      const pageSize = 50;
+      const offset = (page - 1) * pageSize;
+
+      const [{ results: incidents }, countRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url, p.category AS project_category,
+                  l.status_code, l.latency_ms, l.error_message, l.checked_at
+           FROM check_logs l
+           JOIN projects p ON p.id = l.project_id
+           WHERE l.is_alive = 0
+           ORDER BY l.checked_at DESC, l.id DESC
+           LIMIT ?1 OFFSET ?2`
+        )
+          .bind(pageSize, offset)
+          .all(),
+        env.DB.prepare(`SELECT COUNT(*) AS total FROM check_logs WHERE is_alive = 0`).first<{
+          total: number;
+        }>(),
+      ]);
+
+      const total = countRow?.total ?? 0;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+      return jsonResponse({
+        incidents: incidents ?? [],
+        pagination: {
+          page,
+          pageSize,
+          total,
+          totalPages,
+        },
+      });
+    }
+
     if (url.pathname === '/api/history' && request.method === 'GET') {
       const projectIdParam = url.searchParams.get('projectId');
       const projectId = projectIdParam ? Number(projectIdParam) : null;

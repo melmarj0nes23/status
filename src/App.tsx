@@ -6,6 +6,7 @@ import { cn } from './lib/cn';
 import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AdminPage } from './pages/AdminPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { IncidentsPage } from './pages/IncidentsPage';
 import { OverviewPage } from './pages/OverviewPage';
 
 interface ProjectStatus {
@@ -43,6 +44,7 @@ function parseRoute(pathname: string): RoutePath {
   if (clean === '/projects') return '/projects';
   if (clean === '/apis') return '/apis';
   if (clean === '/betterlgu') return '/betterlgu';
+  if (clean === '/incidents') return '/incidents';
   if (clean === '/history') return '/history';
   if (clean === '/architecture') return '/architecture';
   if (clean === '/admin') return '/admin';
@@ -69,6 +71,11 @@ const ROUTE_SEO: Record<RoutePath, { title: string; description: string }> = {
     title: 'BetterLGU Directory — BETTERGOV.PH Project Status',
     description:
       'Live uptime and response times for BetterLGU municipal, city, and provincial portals from lgu.bettergov.ph.',
+  },
+  '/incidents': {
+    title: 'Incidents & Downtime Log — BETTERGOV.PH Project Status',
+    description:
+      'Paginated archive of all recorded downtime incidents, HTTP errors, and timeouts across BetterGov.ph.',
   },
   '/history': {
     title: 'Historical Data — BETTERGOV.PH Project Status',
@@ -554,6 +561,7 @@ export function App() {
           </>
         )}
 
+        {currentPath === '/incidents' && <IncidentsPage />}
         {currentPath === '/history' && <HistoryPage />}
         {currentPath === '/architecture' && <ArchitecturePage />}
         {currentPath === '/admin' && (

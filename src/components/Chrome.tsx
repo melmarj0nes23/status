@@ -8,6 +8,7 @@ export type RoutePath =
   | '/projects'
   | '/apis'
   | '/betterlgu'
+  | '/incidents'
   | '/history'
   | '/architecture'
   | '/admin';
@@ -17,6 +18,7 @@ const NAV_ITEMS: { path: RoutePath; label: string }[] = [
   { path: '/projects', label: 'Projects' },
   { path: '/apis', label: 'APIs' },
   { path: '/betterlgu', label: 'BetterLGU' },
+  { path: '/incidents', label: 'Incidents' },
   { path: '/history', label: 'Historical Data' },
   { path: '/architecture', label: 'Schedule & Architecture' },
 ];
@@ -66,150 +68,155 @@ export function Masthead({
   };
 
   return (
-    <header className="bg-white font-sans-ed text-ed-ink antialiased border-b-2 border-b-ed-navy-ink max-md:sticky max-md:top-0 max-md:z-40">
-      {/* Tier 1: PhaseBanner (hidden on mobile) */}
-      <div className="max-md:hidden bg-ed-navy-2 text-white">
-        <Container className="flex flex-wrap items-center gap-3 py-2 text-[13px] max-md:text-[12px]">
-          <Flag tone="inverse">Beta</Flag>
-          <span>
-            Independent uptime monitor for BetterGov.ph civic tech projects.
-            <a
-              href="https://about.bettergov.ph/projects/"
-              className="ml-2 inline-block whitespace-nowrap bg-ed-navy-ink px-2 py-0.5 font-semibold text-white no-underline hover:underline"
-            >
-              View Projects Index
-            </a>
-          </span>
-        </Container>
-      </div>
-
-      {/* Tier 2: MastheadTop */}
-      <div className="max-md:hidden border-b border-ed-rule">
-        <Container className="flex items-center gap-6 py-2.5 font-serif-ed text-[12px] text-ed-ink-3">
-          <span className="tabular-nums">{today}</span>
-          <span className="text-ed-rule-strong" aria-hidden="true">
-            |
-          </span>
-          <span>Free-Tier Automated Monitor (15m Cron)</span>
-          <nav aria-label="Utility" className="ml-auto flex items-center gap-4">
-            <a
-              href="https://bettergov.ph"
-              className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
-            >
-              BetterGov.ph
-            </a>
-            <span className="text-ed-rule-strong" aria-hidden="true">
-              |
+    <>
+      <header className="bg-white font-sans-ed text-ed-ink antialiased">
+        {/* Tier 1: PhaseBanner (hidden on mobile, scrolls on desktop) */}
+        <div className="max-md:hidden bg-ed-navy-2 text-white">
+          <Container className="flex flex-wrap items-center gap-3 py-2 text-[13px] max-md:text-[12px]">
+            <Flag tone="inverse">Beta</Flag>
+            <span>
+              Independent uptime monitor for BetterGov.ph civic tech projects.
+              <a
+                href="https://about.bettergov.ph/projects/"
+                className="ml-2 inline-block whitespace-nowrap bg-ed-navy-ink px-2 py-0.5 font-semibold text-white no-underline hover:underline"
+              >
+                View Projects Index
+              </a>
             </span>
-            <a
-              href="https://about.bettergov.ph/projects/"
-              className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
-            >
-              Projects
-            </a>
-            <span className="text-ed-rule-strong" aria-hidden="true">
-              |
-            </span>
-            <a
-              href="https://github.com/bettergovph"
-              className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
-            >
-              GitHub
-            </a>
-          </nav>
-        </Container>
-      </div>
-
-      {/* Tier 3: LogoRow */}
-      <Container className="grid grid-cols-[auto_1fr_auto] items-center gap-8 py-6 max-md:grid-cols-[auto_auto] max-md:justify-between max-md:gap-3 max-md:py-3">
-        <a
-          href="/overview"
-          onClick={(e) => handleLinkClick(e, '/overview')}
-          className="flex items-center gap-3 no-underline text-ed-ink"
-        >
-          <img
-            src="/logo.png"
-            alt="BetterGov.ph logo"
-            width={48}
-            height={42}
-            className="h-12 w-auto object-contain max-md:h-9"
-          />
-          <div className="flex flex-col">
-            <span className="font-serif-ed text-xl font-bold tracking-[-0.02em] text-ed-ink max-md:text-base">
-              BETTERGOV.PH
-            </span>
-            <span className="font-mono-ed text-[10px] uppercase tracking-[0.14em] text-ed-ink-3">
-              Project Status
-            </span>
-          </div>
-        </a>
-
-        <div className="max-xl:hidden border-l border-ed-rule pl-6 font-mono-ed text-[10px] uppercase leading-tight tracking-[0.16em] text-ed-ink-3 max-w-[340px]">
-          One government, one front door — civic tech health &amp; uptime directory
+          </Container>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {showCheckNow && (
+        {/* Tier 2: MastheadTop (hidden on mobile, scrolls on desktop) */}
+        <div className="max-md:hidden border-b border-ed-rule">
+          <Container className="flex items-center gap-6 py-2.5 font-serif-ed text-[12px] text-ed-ink-3">
+            <span className="tabular-nums">{today}</span>
+            <span className="text-ed-rule-strong" aria-hidden="true">
+              |
+            </span>
+            <span>Free-Tier Automated Monitor (15m Cron)</span>
+            <nav aria-label="Utility" className="ml-auto flex items-center gap-4">
+              <a
+                href="https://bettergov.ph"
+                className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
+              >
+                BetterGov.ph
+              </a>
+              <span className="text-ed-rule-strong" aria-hidden="true">
+                |
+              </span>
+              <a
+                href="https://about.bettergov.ph/projects/"
+                className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
+              >
+                Projects
+              </a>
+              <span className="text-ed-rule-strong" aria-hidden="true">
+                |
+              </span>
+              <a
+                href="https://github.com/bettergovph"
+                className="text-ed-ink-3 no-underline hover:text-ed-navy hover:underline"
+              >
+                GitHub
+              </a>
+            </nav>
+          </Container>
+        </div>
+      </header>
+
+      {/* Persistent Sticky LogoRow + PrimaryNav (Mobile & Desktop) */}
+      <div className="sticky top-0 z-40 bg-white font-sans-ed text-ed-ink antialiased border-b-2 border-b-ed-navy-ink">
+        {/* Tier 3: LogoRow */}
+        <Container className="grid grid-cols-[auto_1fr_auto] items-center gap-8 py-4 max-md:grid-cols-[auto_auto] max-md:justify-between max-md:gap-3 max-md:py-3">
+          <a
+            href="/overview"
+            onClick={(e) => handleLinkClick(e, '/overview')}
+            className="flex items-center gap-3 no-underline text-ed-ink"
+          >
+            <img
+              src="/logo.png"
+              alt="BetterGov.ph logo"
+              width={48}
+              height={42}
+              className="h-12 w-auto object-contain max-md:h-9"
+            />
+            <div className="flex flex-col">
+              <span className="font-serif-ed text-xl font-bold tracking-[-0.02em] text-ed-ink max-md:text-base">
+                BETTERGOV.PH
+              </span>
+              <span className="font-mono-ed text-[10px] uppercase tracking-[0.14em] text-ed-ink-3">
+                Project Status
+              </span>
+            </div>
+          </a>
+
+          <div className="max-xl:hidden border-l border-ed-rule pl-6 font-mono-ed text-[10px] uppercase leading-tight tracking-[0.16em] text-ed-ink-3 max-w-[340px]">
+            One government, one front door — civic tech health &amp; uptime directory
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {showCheckNow && (
+              <Button
+                type="button"
+                variant="solid"
+                size="md"
+                onClick={onCheckNow}
+                disabled={isChecking}
+                aria-label="Run health check batch now"
+                className="max-md:h-9 max-md:px-3 max-md:text-xs"
+              >
+                <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} aria-hidden="true" />
+                <span>{isChecking ? 'Checking...' : 'Check now'}</span>
+              </Button>
+            )}
+
             <Button
               type="button"
-              variant="solid"
-              size="md"
-              onClick={onCheckNow}
-              disabled={isChecking}
-              aria-label="Run health check batch now"
-              className="max-md:h-9 max-md:px-3 max-md:text-xs"
+              variant="ghost"
+              size="sm"
+              className="lg:hidden"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             >
-              <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} aria-hidden="true" />
-              <span>{isChecking ? 'Checking...' : 'Check now'}</span>
+              {mobileMenuOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
+              <span className="max-sm:sr-only">Menu</span>
             </Button>
-          )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-nav-drawer"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          >
-            {mobileMenuOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
-            <span className="max-sm:sr-only">Menu</span>
-          </Button>
-        </div>
-      </Container>
-
-      {/* Tier 4: PrimaryNav (Desktop) */}
-      <nav aria-label="Primary" className="max-lg:hidden border-t border-ed-rule bg-white">
-        <Container className="flex flex-wrap items-stretch justify-start">
-          {NAV_ITEMS.map((item) => {
-            const active = currentPath === item.path;
-            return (
-              <a
-                key={item.path}
-                href={item.path}
-                onClick={(e) => handleLinkClick(e, item.path)}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'inline-flex items-center gap-1.5 whitespace-nowrap px-5 py-3 font-serif-ed text-base font-semibold no-underline transition-colors',
-                  active
-                    ? 'bg-ed-navy-tint text-ed-navy'
-                    : 'text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
-                )}
-              >
-                {item.label}
-              </a>
-            );
-          })}
-          <a
-            href="https://about.bettergov.ph/projects/"
-            className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap px-5 py-3 font-serif-ed text-base font-semibold text-ed-ink-2 no-underline transition-colors hover:bg-ed-navy-tint hover:text-ed-navy"
-          >
-            about.bettergov.ph/projects
-          </a>
+          </div>
         </Container>
-      </nav>
+
+        {/* Tier 4: PrimaryNav (Desktop) */}
+        <nav aria-label="Primary" className="max-lg:hidden border-t border-ed-rule bg-white">
+          <Container className="flex flex-wrap items-stretch justify-start">
+            {NAV_ITEMS.map((item) => {
+              const active = currentPath === item.path;
+              return (
+                <a
+                  key={item.path}
+                  href={item.path}
+                  onClick={(e) => handleLinkClick(e, item.path)}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-3 font-serif-ed text-base font-semibold no-underline transition-colors',
+                    active
+                      ? 'bg-ed-navy-tint text-ed-navy'
+                      : 'text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
+                  )}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+            <a
+              href="https://about.bettergov.ph/projects/"
+              className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-3 font-serif-ed text-base font-semibold text-ed-ink-2 no-underline transition-colors hover:bg-ed-navy-tint hover:text-ed-navy"
+            >
+              about.bettergov.ph/projects
+            </a>
+          </Container>
+        </nav>
+      </div>
 
       {/* MobileMenu Full-Screen Overlay (< lg) */}
       {mobileMenuOpen && (
@@ -297,7 +304,7 @@ export function Masthead({
           </Container>
         </div>
       )}
-    </header>
+    </>
   );
 }
 

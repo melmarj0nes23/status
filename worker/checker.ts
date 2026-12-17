@@ -161,9 +161,11 @@ export async function runCheckBatch(
     );
   }
 
-  // Prune logs older than 30 days to keep D1 storage well within Free Tier limits
+  // Prune healthy logs older than 30 days while preserving downtime incidents
   statements.push(
-    db.prepare(`DELETE FROM check_logs WHERE checked_at < datetime('now', '-30 days')`)
+    db.prepare(
+      `DELETE FROM check_logs WHERE is_alive = 1 AND checked_at < datetime('now', '-30 days')`
+    )
   );
 
   await db.batch(statements);
