@@ -16,6 +16,11 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>/betterlgu</loc>
+    <changefreq>always</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>/history</loc>
     <changefreq>hourly</changefreq>
     <priority>0.8</priority>

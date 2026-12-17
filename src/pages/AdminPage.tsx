@@ -20,6 +20,7 @@ const CATEGORIES = [
   'Transparency',
   'Public Utility',
   'Public API',
+  'BetterLGU',
   'Community',
   'Organization',
   'Civic Tech',
@@ -44,7 +45,7 @@ export function AdminPage({
   );
   const [unlocked, setUnlocked] = useState<boolean>(isLocalhost);
   const [verifying, setVerifying] = useState<boolean>(false);
-  const [adminTab, setAdminTab] = useState<'projects' | 'apis'>('projects');
+  const [adminTab, setAdminTab] = useState<'projects' | 'apis' | 'betterlgu'>('projects');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -153,19 +154,26 @@ export function AdminPage({
     setEditingId(null);
     setName('');
     setUrl('');
-    setCategory(adminTab === 'apis' ? 'Public API' : 'Civic Tech');
+    setCategory(
+      adminTab === 'apis' ? 'Public API' : adminTab === 'betterlgu' ? 'BetterLGU' : 'Civic Tech'
+    );
     setDescription('');
   };
 
   const projectItems = useMemo(
-    () => projects.filter((p) => p.category !== 'Public API'),
+    () => projects.filter((p) => p.category !== 'Public API' && p.category !== 'BetterLGU'),
     [projects]
   );
   const apiItems = useMemo(
     () => projects.filter((p) => p.category === 'Public API'),
     [projects]
   );
-  const visibleItems = adminTab === 'apis' ? apiItems : projectItems;
+  const lguItems = useMemo(
+    () => projects.filter((p) => p.category === 'BetterLGU'),
+    [projects]
+  );
+  const visibleItems =
+    adminTab === 'apis' ? apiItems : adminTab === 'betterlgu' ? lguItems : projectItems;
 
   const handleRefreshNow = async () => {
     try {
@@ -483,12 +491,18 @@ export function AdminPage({
                 </form>
               </div>
 
-              {/* Manage Existing Projects & APIs */}
+              {/* Manage Existing Projects, APIs & BetterLGU */}
               <SectionHeader
-                title={adminTab === 'apis' ? 'Manage Public APIs' : 'Manage Projects'}
+                title={
+                  adminTab === 'apis'
+                    ? 'Manage Public APIs'
+                    : adminTab === 'betterlgu'
+                      ? 'Manage BetterLGU Portals'
+                      : 'Manage Projects'
+                }
                 meta={
                   <div
-                    className="flex items-stretch border border-ed-ink max-md:grid max-md:grid-cols-2 max-md:w-full"
+                    className="flex flex-nowrap items-stretch border border-ed-ink max-w-full overflow-x-auto"
                     role="group"
                     aria-label="Admin directory tabs"
                   >
@@ -499,7 +513,7 @@ export function AdminPage({
                         if (!editingId) setCategory('Civic Tech');
                       }}
                       className={cn(
-                        'h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
+                        'whitespace-nowrap shrink-0 h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
                         adminTab === 'projects'
                           ? 'bg-ed-navy text-white'
                           : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
@@ -514,13 +528,28 @@ export function AdminPage({
                         if (!editingId) setCategory('Public API');
                       }}
                       className={cn(
-                        'h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
+                        'whitespace-nowrap shrink-0 h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
                         adminTab === 'apis'
                           ? 'bg-ed-navy text-white'
                           : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
                       )}
                     >
                       Public APIs ({apiItems.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminTab('betterlgu');
+                        if (!editingId) setCategory('BetterLGU');
+                      }}
+                      className={cn(
+                        'whitespace-nowrap shrink-0 h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
+                        adminTab === 'betterlgu'
+                          ? 'bg-ed-navy text-white'
+                          : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
+                      )}
+                    >
+                      BetterLGU ({lguItems.length})
                     </button>
                   </div>
                 }

@@ -1,3 +1,5 @@
+import { BETTERLGU_PROJECTS } from './betterlgu-seed.ts';
+
 export interface ProjectSeed {
   name: string;
   url: string;
@@ -180,6 +182,9 @@ export async function syncProjects(db: D1Database, fetchImpl: typeof fetch = fet
   for (const seed of SEED_PROJECTS) {
     merged.set(seed.url, seed);
   }
+  for (const lgu of BETTERLGU_PROJECTS) {
+    merged.set(lgu.url, lgu);
+  }
 
   try {
     const controller = new AbortController();
@@ -214,8 +219,8 @@ export async function syncProjects(db: D1Database, fetchImpl: typeof fetch = fet
       .bind(project.name, project.url, project.category, project.description)
   );
 
-  if (statements.length > 0) {
-    await db.batch(statements);
+  for (let i = 0; i < statements.length; i += 50) {
+    await db.batch(statements.slice(i, i + 50));
   }
 
   return merged.size;

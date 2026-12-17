@@ -42,6 +42,7 @@ function parseRoute(pathname: string): RoutePath {
   const clean = pathname.replace(/\/+$/, '') || '/overview';
   if (clean === '/projects') return '/projects';
   if (clean === '/apis') return '/apis';
+  if (clean === '/betterlgu') return '/betterlgu';
   if (clean === '/history') return '/history';
   if (clean === '/architecture') return '/architecture';
   if (clean === '/admin') return '/admin';
@@ -63,6 +64,11 @@ const ROUTE_SEO: Record<RoutePath, { title: string; description: string }> = {
     title: 'Public APIs — BETTERGOV.PH Project Status',
     description:
       'Live uptime, HTTP status, and response times for BetterGov.ph public REST APIs.',
+  },
+  '/betterlgu': {
+    title: 'BetterLGU Directory — BETTERGOV.PH Project Status',
+    description:
+      'Live uptime and response times for BetterLGU municipal, city, and provincial portals from lgu.bettergov.ph.',
   },
   '/history': {
     title: 'Historical Data — BETTERGOV.PH Project Status',
@@ -179,19 +185,21 @@ export function App() {
   const filteredProjects = useMemo(() => {
     const items = data?.projects ?? [];
     const normalizedQuery = query.trim().toLowerCase();
-    const isApiTab = currentPath === '/apis';
 
     return items.filter((project) => {
       const isApiItem = project.category === 'Public API';
-      if (isApiTab && !isApiItem) return false;
-      if (!isApiTab && isApiItem) return false;
+      const isLguItem = project.category === 'BetterLGU';
+      if (currentPath === '/apis' && !isApiItem) return false;
+      if (currentPath === '/betterlgu' && !isLguItem) return false;
+      if (currentPath === '/projects' && (isApiItem || isLguItem)) return false;
       if (filter === 'alive' && project.is_alive !== 1) return false;
       if (filter === 'dead' && project.is_alive !== 0) return false;
       if (!normalizedQuery) return true;
       return (
         project.name.toLowerCase().includes(normalizedQuery) ||
         project.url.toLowerCase().includes(normalizedQuery) ||
-        project.category.toLowerCase().includes(normalizedQuery)
+        project.category.toLowerCase().includes(normalizedQuery) ||
+        project.description.toLowerCase().includes(normalizedQuery)
       );
     });
   }, [currentPath, data, filter, query]);
@@ -211,19 +219,43 @@ export function App() {
       <main className="grow">
         {currentPath === '/overview' && <OverviewPage onNavigate={navigate} />}
 
-        {(currentPath === '/projects' || currentPath === '/apis') && (
+        {(currentPath === '/projects' ||
+          currentPath === '/apis' ||
+          currentPath === '/betterlgu') && (
           <>
             <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-16 max-md:py-7">
               <Container>
                 <Eyebrow tone="navy">
-                  {currentPath === '/apis' ? 'Endpoints' : 'Directory'}
+                  {currentPath === '/apis'
+                    ? 'Endpoints'
+                    : currentPath === '/betterlgu'
+                      ? 'Local Government Units'
+                      : 'Directory'}
                 </Eyebrow>
                 <h1 className="mt-3 font-serif-ed font-bold text-[clamp(32px,5vw,56px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
-                  {currentPath === '/apis' ? 'Public APIs' : 'Projects Directory'}
+                  {currentPath === '/apis'
+                    ? 'Public APIs'
+                    : currentPath === '/betterlgu'
+                      ? 'BetterLGU Directory'
+                      : 'Projects Directory'}
                 </h1>
                 <p className="mt-4 max-w-2xl font-sans-ed text-lg leading-relaxed text-ed-ink-2 max-md:text-[15px] max-md:leading-snug">
                   {currentPath === '/apis' ? (
                     'Live availability and response times for BetterGov.ph public REST APIs.'
+                  ) : currentPath === '/betterlgu' ? (
+                    <>
+                      Live availability and response times for BetterLGU portals with active
+                      domains listed on{' '}
+                      <a
+                        href="https://lgu.bettergov.ph/#directory"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-ed-navy underline underline-offset-2 hover:text-ed-red"
+                      >
+                        lgu.bettergov.ph/#directory
+                      </a>
+                      .
+                    </>
                   ) : (
                     <>
                       Live status of all BetterGov.ph civic tech projects discovered from{' '}
@@ -243,7 +275,13 @@ export function App() {
             <section className="mt-16 max-md:mt-8">
               <Container>
                 <SectionHeader
-                  title={currentPath === '/apis' ? 'Monitored APIs' : 'Monitored Projects'}
+                  title={
+                    currentPath === '/apis'
+                      ? 'Monitored APIs'
+                      : currentPath === '/betterlgu'
+                        ? 'Monitored BetterLGU Portals'
+                        : 'Monitored Projects'
+                  }
                   meta={
                     <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
                       Every {data?.meta.intervalMinutes ?? 15} min · Last updated:{' '}
@@ -273,7 +311,13 @@ export function App() {
                       type="search"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Try: audits.bettergov.ph"
+                      placeholder={
+                        currentPath === '/betterlgu'
+                          ? 'Try: bettersolano.org'
+                          : currentPath === '/apis'
+                            ? 'Try: budget.bettergov.ph'
+                            : 'Try: audits.bettergov.ph'
+                      }
                       aria-label="Filter projects"
                       className="h-11 w-full border border-ed-ink bg-white pl-10 pr-4 font-sans-ed text-sm text-ed-ink placeholder:italic placeholder:text-ed-ink-4 focus:border-ed-navy"
                     />
