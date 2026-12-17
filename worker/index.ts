@@ -269,6 +269,107 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/overview' && request.method === 'GET') {
+      const daysParam = Number(url.searchParams.get('days') || '30');
+      const days = [1, 7, 30].includes(daysParam) ? daysParam : 30;
+      const sinceModifier = `-${days} days`;
+
+      const [
+        { results: projects },
+        { results: dailyTrends },
+        { results: projectStats },
+        { results: errorLogs },
+      ] = await Promise.all([
+        env.DB.prepare(
+          `SELECT id, name, url, category, description, is_alive, status_code, latency_ms, error_message, last_checked_at
+           FROM projects
+           ORDER BY name ASC`
+        ).all<ProjectRow>(),
+        env.DB.prepare(
+          `SELECT substr(checked_at, 1, 10) AS day,
+                  COUNT(*) AS total,
+                  SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive,
+                  SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
+                  ROUND(AVG(latency_ms)) AS avg_latency_ms
+           FROM check_logs
+           WHERE checked_at >= datetime('now', ?1)
+           GROUP BY day
+           ORDER BY day ASC`
+        )
+          .bind(sinceModifier)
+          .all<{ day: string; total: number; alive: number; dead: number; avg_latency_ms: number | null }>(),
+        env.DB.prepare(
+          `SELECT p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms,
+                  COUNT(l.id) AS total_checks,
+                  SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                  SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                  ROUND(AVG(l.latency_ms)) AS avg_latency_ms,
+                  MAX(l.latency_ms) AS peak_latency_ms
+           FROM projects p
+           LEFT JOIN check_logs l
+             ON l.project_id = p.id AND l.checked_at >= datetime('now', ?1)
+           GROUP BY p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms
+           ORDER BY p.name ASC`
+        )
+          .bind(sinceModifier)
+          .all(),
+        env.DB.prepare(
+          `SELECT status_code, error_message
+           FROM check_logs
+           WHERE is_alive = 0 AND checked_at >= datetime('now', ?1)`
+        )
+          .bind(sinceModifier)
+          .all<{ status_code: number | null; error_message: string | null }>(),
+      ]);
+
+      const causes = { timeout: 0, http5xx: 0, http4xx: 0, network: 0 };
+      for (const row of errorLogs ?? []) {
+        const msg = (row.error_message ?? '').toLowerCase();
+        if (msg.includes('timeout')) {
+          causes.timeout += 1;
+        } else if (row.status_code && row.status_code >= 500) {
+          causes.http5xx += 1;
+        } else if (row.status_code && row.status_code >= 400) {
+          causes.http4xx += 1;
+        } else {
+          causes.network += 1;
+        }
+      }
+
+      return jsonResponse({
+        days,
+        projects: projects ?? [],
+        dailyTrends: dailyTrends ?? [],
+        projectStats: projectStats ?? [],
+        incidentCauses: [
+          {
+            key: 'timeout',
+            label: 'Request Timed Out',
+            count: causes.timeout,
+            description: 'Endpoint did not respond within the 8-second health-check timeout.',
+          },
+          {
+            key: 'http5xx',
+            label: 'Server Error (HTTP 5xx)',
+            count: causes.http5xx,
+            description: 'Origin or Cloudflare edge returned a 500–599 server error.',
+          },
+          {
+            key: 'http4xx',
+            label: 'Client / Access Error (HTTP 4xx)',
+            count: causes.http4xx,
+            description: 'Endpoint returned a 400–499 status (Not Found, Forbidden, or blocked).',
+          },
+          {
+            key: 'network',
+            label: 'DNS / Network Failure',
+            count: causes.network,
+            description: 'Connection failed before an HTTP response could be received.',
+          },
+        ],
+      });
+    }
+
     if (url.pathname === '/api/history' && request.method === 'GET') {
       const projectIdParam = url.searchParams.get('projectId');
       const projectId = projectIdParam ? Number(projectIdParam) : null;

@@ -574,6 +574,7 @@ export function AdminPage({
                   <thead>
                     <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
                       <th className="px-4 py-3.5">Project</th>
+                      <th className="px-4 py-3.5">Category</th>
                       <th className="px-4 py-3.5">URL</th>
                       <th className="px-4 py-3.5 text-center">Status</th>
                       <th className="px-4 py-3.5 text-right">Actions</th>
@@ -586,9 +587,9 @@ export function AdminPage({
                           <div className="font-serif-ed text-base font-semibold text-ed-ink">
                             {project.name}
                           </div>
-                          <div className="mt-0.5 font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                            {project.category}
-                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle font-mono-ed text-[11px] uppercase tracking-[0.12em] text-ed-ink-3 whitespace-nowrap">
+                          {project.category}
                         </td>
                         <td className="px-4 py-3.5 align-middle font-mono-ed text-xs text-ed-ink-2">
                           {stripProtocol(project.url)}
