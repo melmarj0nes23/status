@@ -60,7 +60,7 @@ async function getStatusPayload(db: D1Database, manualCheckEnabled: boolean) {
       lastUpdated,
     },
     meta: {
-      intervalMinutes: 15,
+      intervalMinutes: 2,
       batchSize: MAX_BATCH_SIZE,
       manualCheckEnabled,
     },

@@ -33,9 +33,10 @@ export function ArchitecturePage() {
                 Cron Schedule
               </div>
               <div className="font-sans-ed text-sm leading-relaxed text-ed-ink-2">
-                <strong className="font-semibold text-ed-ink">Every 15 minutes</strong> (
-                <code className="font-mono-ed text-xs">*/15 * * * *</code>) — 96 Worker invocations
-                per day out of 100,000 free daily requests.
+                <strong className="font-semibold text-ed-ink">Every 2 minutes</strong> (
+                <code className="font-mono-ed text-xs">*/2 * * * *</code>) — 720 Worker invocations
+                per day out of 100,000 free daily requests (full ~168-endpoint cycle every ~18
+                minutes).
               </div>
             </div>
 
@@ -56,8 +57,9 @@ export function ArchitecturePage() {
               </div>
               <div className="font-sans-ed text-sm leading-relaxed text-ed-ink-2">
                 <strong className="font-semibold text-ed-ink">Cloudflare D1 (SQLite)</strong> stores
-                current project statuses and a rolling 30-day history log (~3,840 row writes/day
-                out of 100,000 free daily writes; older logs are pruned automatically).
+                current project statuses and history logs (~28,800 row writes/day out of 100,000
+                free daily writes; healthy logs older than 30 days are pruned automatically while
+                downtime incidents are preserved).
               </div>
             </div>
 
