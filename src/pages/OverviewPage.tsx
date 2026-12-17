@@ -643,9 +643,9 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
             }
           />
 
-          <div className="grid grid-cols-[2fr_3fr] items-start gap-6 max-lg:grid-cols-1">
+          <div className="grid grid-cols-[2fr_3fr] items-stretch gap-6 max-lg:grid-cols-1">
             {/* Left: Horizontal Availability Bars */}
-            <div className="border border-ed-rule bg-white p-6">
+            <div className="flex flex-col justify-between border border-ed-rule bg-white p-6">
               <Eyebrow>Availability by Category (Worst to Best)</Eyebrow>
               <div className="mt-4 space-y-2.5">
                 {metrics.categories.map((cat) => {
@@ -689,7 +689,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
 
             {/* Right: Category Comparison Table */}
             <div className="overflow-x-auto border border-ed-rule bg-white">
-              <table className="w-full border-collapse text-left">
+              <table className="h-full w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3">
                     <th className="px-4 py-3">Category</th>
