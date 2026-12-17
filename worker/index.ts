@@ -430,23 +430,37 @@ export default {
              LIMIT 100`
           );
 
-      const [{ results: logs }, { results: projectStats }] = await Promise.all([
-        logsQuery.all(),
-        env.DB.prepare(
-          `SELECT p.id, p.name, p.url,
-                  COUNT(l.id) AS total_checks,
-                  SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
-                  ROUND(AVG(l.latency_ms)) AS avg_latency_ms
-           FROM projects p
-           LEFT JOIN check_logs l ON l.project_id = p.id
-           GROUP BY p.id, p.name, p.url
-           ORDER BY p.name ASC`
-        ).all(),
-      ]);
+      const [{ results: logs }, { results: projectStats }, { results: dailyHistory }] =
+        await Promise.all([
+          logsQuery.all(),
+          env.DB.prepare(
+            `SELECT p.id, p.name, p.url, p.category,
+                    COUNT(l.id) AS total_checks,
+                    SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                    SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                    ROUND(AVG(l.latency_ms)) AS avg_latency_ms
+             FROM projects p
+             LEFT JOIN check_logs l ON l.project_id = p.id
+             GROUP BY p.id, p.name, p.url, p.category
+             ORDER BY p.name ASC`
+          ).all(),
+          env.DB.prepare(
+            `SELECT substr(checked_at, 1, 10) AS day,
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive,
+                    SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
+                    ROUND(AVG(latency_ms)) AS avg_latency_ms
+             FROM check_logs
+             WHERE checked_at >= datetime('now', '-30 days')
+             GROUP BY day
+             ORDER BY day DESC`
+          ).all(),
+        ]);
 
       return jsonResponse({
         logs: logs ?? [],
         projectStats: projectStats ?? [],
+        dailyHistory: dailyHistory ?? [],
       });
     }
 
