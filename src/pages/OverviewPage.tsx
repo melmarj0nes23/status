@@ -643,11 +643,11 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
             }
           />
 
-          <div className="grid grid-cols-[2fr_3fr] gap-6 max-lg:grid-cols-1">
+          <div className="grid grid-cols-[2fr_3fr] items-start gap-6 max-lg:grid-cols-1">
             {/* Left: Horizontal Availability Bars */}
             <div className="border border-ed-rule bg-white p-6">
               <Eyebrow>Availability by Category (Worst to Best)</Eyebrow>
-              <div className="mt-5 space-y-4">
+              <div className="mt-4 space-y-2.5">
                 {metrics.categories.map((cat) => {
                   const isSelected = selectedCategory === cat.name;
                   return (
@@ -740,6 +740,26 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t border-ed-ink bg-ed-paper-2 font-mono-ed text-xs font-semibold tabular-nums text-ed-ink">
+                    <td className="px-4 py-3 uppercase tracking-[0.12em]">Total / Overall</td>
+                    <td className="px-4 py-3 text-right">{metrics.portalsCount}</td>
+                    <td className="px-4 py-3 text-right text-success-700">
+                      {metrics.availabilityPct != null ? `${metrics.availabilityPct}%` : '—'}
+                    </td>
+                    <td
+                      className={cn(
+                        'px-4 py-3 text-right',
+                        metrics.totalDeadChecks > 0 ? 'text-ed-red-ink' : 'text-ed-ink-3'
+                      )}
+                    >
+                      {metrics.downPct != null ? `${metrics.downPct}%` : '0.00%'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {metrics.avgLatencyMs != null ? `${metrics.avgLatencyMs} ms` : '—'}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
