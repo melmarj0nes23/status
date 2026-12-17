@@ -3,11 +3,12 @@ import { Menu, RefreshCw, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Button, Container, Flag } from './ui';
 
-export type RoutePath = '/overview' | '/projects' | '/history' | '/architecture' | '/admin';
+export type RoutePath = '/overview' | '/projects' | '/apis' | '/history' | '/architecture' | '/admin';
 
 const NAV_ITEMS: { path: RoutePath; label: string }[] = [
   { path: '/overview', label: 'Status Overview' },
-  { path: '/projects', label: 'Projects Directory' },
+  { path: '/projects', label: 'Projects' },
+  { path: '/apis', label: 'APIs' },
   { path: '/history', label: 'Historical Data' },
   { path: '/architecture', label: 'Schedule & Architecture' },
 ];

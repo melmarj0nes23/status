@@ -72,6 +72,30 @@ export const SEED_PROJECTS: ProjectSeed[] = [
     category: 'Public API',
     description: 'Public REST API for datasets published on data.bettergov.ph.',
   },
+  {
+    name: 'Philippine Statistics API',
+    url: 'https://statistics.bettergov.ph/api/v1',
+    category: 'Public API',
+    description: 'Structured REST API for Philippine statistics datasets, topics, and dimensions.',
+  },
+  {
+    name: 'Public Audits API',
+    url: 'https://audits.bettergov.ph/api',
+    category: 'Public API',
+    description: 'REST API for Commission on Audit (COA) national and local financial reports.',
+  },
+  {
+    name: 'Open Congress API',
+    url: 'https://open-congress-api.bettergov.ph/api',
+    category: 'Public API',
+    description: 'REST API for Philippine congressional bills, resolutions, senators, and representatives.',
+  },
+  {
+    name: 'BetterGov Weather API',
+    url: 'https://bettergov.ph/api/weather',
+    category: 'Public API',
+    description: 'BetterGov.ph portal weather data endpoint.',
+  },
 ];
 
 const EXCLUDED_HOSTS = new Set([

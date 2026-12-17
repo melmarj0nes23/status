@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Lock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button, Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
+import { cn } from '../lib/cn';
 
 export interface AdminProject {
   id: number;
@@ -18,6 +19,7 @@ const CATEGORIES = [
   'Core Portal',
   'Transparency',
   'Public Utility',
+  'Public API',
   'Community',
   'Organization',
   'Civic Tech',
@@ -42,6 +44,7 @@ export function AdminPage({
   );
   const [unlocked, setUnlocked] = useState<boolean>(isLocalhost);
   const [verifying, setVerifying] = useState<boolean>(false);
+  const [adminTab, setAdminTab] = useState<'projects' | 'apis'>('projects');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -150,9 +153,19 @@ export function AdminPage({
     setEditingId(null);
     setName('');
     setUrl('');
-    setCategory('Civic Tech');
+    setCategory(adminTab === 'apis' ? 'Public API' : 'Civic Tech');
     setDescription('');
   };
+
+  const projectItems = useMemo(
+    () => projects.filter((p) => p.category !== 'Public API'),
+    [projects]
+  );
+  const apiItems = useMemo(
+    () => projects.filter((p) => p.category === 'Public API'),
+    [projects]
+  );
+  const visibleItems = adminTab === 'apis' ? apiItems : projectItems;
 
   const handleRefreshNow = async () => {
     try {
@@ -470,19 +483,52 @@ export function AdminPage({
                 </form>
               </div>
 
-              {/* Manage Existing Projects */}
+              {/* Manage Existing Projects & APIs */}
               <SectionHeader
-                title="Manage Projects"
+                title={adminTab === 'apis' ? 'Manage Public APIs' : 'Manage Projects'}
                 meta={
-                  <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                    {projects.length} total entries
-                  </span>
+                  <div
+                    className="flex items-stretch border border-ed-ink max-md:grid max-md:grid-cols-2 max-md:w-full"
+                    role="group"
+                    aria-label="Admin directory tabs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminTab('projects');
+                        if (!editingId) setCategory('Civic Tech');
+                      }}
+                      className={cn(
+                        'h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
+                        adminTab === 'projects'
+                          ? 'bg-ed-navy text-white'
+                          : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
+                      )}
+                    >
+                      Projects ({projectItems.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminTab('apis');
+                        if (!editingId) setCategory('Public API');
+                      }}
+                      className={cn(
+                        'h-9 px-3.5 font-mono-ed text-[11px] uppercase tracking-[0.12em] cursor-pointer transition-colors text-center',
+                        adminTab === 'apis'
+                          ? 'bg-ed-navy text-white'
+                          : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
+                      )}
+                    >
+                      Public APIs ({apiItems.length})
+                    </button>
+                  </div>
                 }
               />
 
               {/* Mobile Stacked List */}
               <div className="md:hidden divide-y divide-ed-rule border-y border-ed-ink bg-white">
-                {projects.map((project) => (
+                {visibleItems.map((project) => (
                   <article key={project.id} className="py-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -534,7 +580,7 @@ export function AdminPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ed-rule bg-white">
-                    {projects.map((project) => (
+                    {visibleItems.map((project) => (
                       <tr key={project.id} className="transition-colors hover:bg-ed-paper-2/60">
                         <td className="px-4 py-3.5 align-middle">
                           <div className="font-serif-ed text-base font-semibold text-ed-ink">
