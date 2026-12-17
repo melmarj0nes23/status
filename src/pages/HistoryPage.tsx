@@ -1,16 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
-import { Button, Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { ProjectHistoryModal } from '../components/ProjectHistoryModal';
+import { Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
 import { cn } from '../lib/cn';
-
-interface ProjectCheckLog {
-  id: number;
-  is_alive: number;
-  status_code: number | null;
-  latency_ms: number | null;
-  error_message: string | null;
-  checked_at: string;
-}
 
 interface ProjectStat {
   id: number;
@@ -35,15 +27,6 @@ function stripProtocol(url: string): string {
   return url.replace(/^https?:\/\//, '');
 }
 
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
-
 export function HistoryPage() {
   const [projectStats, setProjectStats] = useState<ProjectStat[]>([]);
   const [dailyHistory, setDailyHistory] = useState<DailyHistoryRow[]>([]);
@@ -54,9 +37,7 @@ export function HistoryPage() {
 
   // Modal popup state for selected project's historical checks
   const [modalProject, setModalProject] = useState<ProjectStat | null>(null);
-  const [modalLogs, setModalLogs] = useState<ProjectCheckLog[]>([]);
-  const [modalLoading, setModalLoading] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
+  const closeModal = useCallback(() => setModalProject(null), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,43 +68,6 @@ export function HistoryPage() {
       cancelled = true;
     };
   }, []);
-
-  // Load project-specific logs and lock body scroll when modal is open
-  useEffect(() => {
-    if (!modalProject) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModalProject(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    let cancelled = false;
-    async function loadProjectLogs() {
-      try {
-        setModalLoading(true);
-        setModalError(null);
-        const res = await fetch(`/api/projects/${modalProject!.id}/history`);
-        if (!res.ok) throw new Error(`Failed to load project logs (${res.status})`);
-        const data = (await res.json()) as { logs: ProjectCheckLog[] };
-        if (!cancelled) setModalLogs(data.logs ?? []);
-      } catch (err) {
-        if (!cancelled) {
-          setModalError(err instanceof Error ? err.message : 'Could not load check logs.');
-        }
-      } finally {
-        if (!cancelled) setModalLoading(false);
-      }
-    }
-    void loadProjectLogs();
-
-    return () => {
-      cancelled = true;
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [modalProject]);
 
   const filteredProjectStats = useMemo(() => {
     const q = projectQuery.trim().toLowerCase();
@@ -464,148 +408,7 @@ export function HistoryPage() {
         </section>
       </Container>
 
-      {/* Project Historical Checks Modal Popup */}
-      {modalProject && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="project-history-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ed-ink/65 p-4 max-md:p-2"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalProject(null);
-          }}
-        >
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col border-2 border-ed-ink bg-white">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-ed-ink bg-ed-paper-2 p-6 max-md:p-4">
-              <div className="min-w-0">
-                <Eyebrow tone="navy">{modalProject.category}</Eyebrow>
-                <h2
-                  id="project-history-modal-title"
-                  className="mt-1 font-serif-ed text-2xl font-bold text-ed-ink max-md:text-xl"
-                >
-                  {modalProject.name}
-                </h2>
-                <a
-                  href={modalProject.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-1 inline-block font-mono-ed text-xs text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
-                >
-                  {stripProtocol(modalProject.url)}
-                </a>
-              </div>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setModalProject(null)}
-                aria-label="Close historical checks popup"
-              >
-                <X size={16} aria-hidden="true" />
-                <span className="max-sm:sr-only">Close</span>
-              </Button>
-            </div>
-
-            {/* Summary Bar */}
-            <dl className="grid grid-cols-4 divide-x divide-ed-rule border-b border-ed-rule bg-white px-6 py-3 max-md:grid-cols-2 max-md:divide-x-0 max-md:gap-2 max-md:px-4">
-              <div className="pr-4">
-                <dt className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                  Total Checks
-                </dt>
-                <dd className="font-mono-ed text-base font-bold tabular-nums text-ed-ink">
-                  {modalProject.total_checks}
-                </dd>
-              </div>
-              <div className="px-4 max-md:px-0">
-                <dt className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                  Uptime
-                </dt>
-                <dd className="font-mono-ed text-base font-bold tabular-nums text-ed-ink">
-                  {modalProject.total_checks > 0
-                    ? `${(((modalProject.alive_checks || 0) / modalProject.total_checks) * 100).toFixed(2)}%`
-                    : '—'}
-                </dd>
-              </div>
-              <div className="px-4 max-md:px-0">
-                <dt className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                  Failed
-                </dt>
-                <dd className="font-mono-ed text-base font-bold tabular-nums text-ed-ink">
-                  {modalProject.dead_checks ?? 0}
-                </dd>
-              </div>
-              <div className="pl-4 max-md:pl-0">
-                <dt className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                  Avg Latency
-                </dt>
-                <dd className="font-mono-ed text-base font-bold tabular-nums text-ed-ink">
-                  {modalProject.avg_latency_ms != null ? `${modalProject.avg_latency_ms} ms` : '—'}
-                </dd>
-              </div>
-            </dl>
-
-            {/* Modal Body: Historical Checks */}
-            <div className="flex-1 overflow-y-auto p-6 max-md:p-4">
-              {modalLoading ? (
-                <div className="py-12 text-center font-mono-ed text-xs uppercase tracking-[0.14em] text-ed-ink-3">
-                  Loading check history...
-                </div>
-              ) : modalError ? (
-                <div className="border-l-4 border-ed-red bg-ed-paper-2 p-4 text-sm text-ed-red-ink">
-                  {modalError}
-                </div>
-              ) : modalLogs.length === 0 ? (
-                <div className="border border-dashed border-ed-rule py-12 text-center font-sans-ed text-sm text-ed-ink-3">
-                  No individual check logs recorded for this project yet.
-                </div>
-              ) : (
-                <div className="overflow-x-auto border-y border-ed-ink">
-                  <table className="w-full border-collapse text-left">
-                    <thead>
-                      <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
-                        <th className="px-3 py-2.5">Checked At</th>
-                        <th className="px-3 py-2.5 text-center">Status</th>
-                        <th className="px-3 py-2.5 text-right">HTTP</th>
-                        <th className="px-3 py-2.5 text-right">Latency</th>
-                        <th className="px-3 py-2.5 text-right">Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-ed-rule bg-white">
-                      {modalLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="px-3 py-2.5 font-mono-ed text-xs tabular-nums text-ed-ink-3 whitespace-nowrap">
-                            {formatTimestamp(log.checked_at)}
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <Flag tone={log.is_alive === 1 ? 'success' : 'red'}>
-                              {log.is_alive === 1 ? 'Alive' : 'Dead'}
-                            </Flag>
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                            {log.status_code ?? '—'}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono-ed text-xs tabular-nums text-ed-ink-2 whitespace-nowrap">
-                            {log.latency_ms != null ? `${log.latency_ms} ms` : '—'}
-                          </td>
-                          <td
-                            className={`px-3 py-2.5 text-right font-mono-ed text-xs ${
-                              log.error_message ? 'text-ed-red-ink' : 'text-ed-ink-3'
-                            }`}
-                          >
-                            {log.error_message ?? 'OK'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <ProjectHistoryModal project={modalProject} onClose={closeModal} />
     </>
   );
 }

@@ -467,17 +467,34 @@ export default {
     const historyMatch = url.pathname.match(/^\/api\/projects\/(\d+)\/history$/);
     if (historyMatch && request.method === 'GET') {
       const projectId = Number(historyMatch[1]);
-      const { results } = await env.DB.prepare(
-        `SELECT id, is_alive, status_code, latency_ms, error_message, checked_at
-         FROM check_logs
-         WHERE project_id = ?1
-         ORDER BY checked_at DESC
-         LIMIT 30`
-      )
-        .bind(projectId)
-        .all();
+      const [{ results: logs }, stats] = await Promise.all([
+        env.DB.prepare(
+          `SELECT id, is_alive, status_code, latency_ms, error_message, checked_at
+           FROM check_logs
+           WHERE project_id = ?1
+           ORDER BY checked_at DESC, id DESC
+           LIMIT 30`
+        )
+          .bind(projectId)
+          .all(),
+        env.DB.prepare(
+          `SELECT COUNT(*) AS total_checks,
+                  SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                  SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                  ROUND(AVG(latency_ms)) AS avg_latency_ms
+           FROM check_logs
+           WHERE project_id = ?1`
+        )
+          .bind(projectId)
+          .first<{
+            total_checks: number;
+            alive_checks: number | null;
+            dead_checks: number | null;
+            avg_latency_ms: number | null;
+          }>(),
+      ]);
 
-      return jsonResponse({ logs: results ?? [] });
+      return jsonResponse({ logs: logs ?? [], stats: stats ?? null });
     }
 
     return env.ASSETS.fetch(request);

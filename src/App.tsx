@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, List, Search } from 'lucide-react';
 import { Footer, Masthead, type RoutePath } from './components/Chrome';
+import { ProjectHistoryModal } from './components/ProjectHistoryModal';
 import { ArrowLink, Container, Eyebrow, Flag, SectionHeader } from './components/ui';
 import { cn } from './lib/cn';
 import { ArchitecturePage } from './pages/ArchitecturePage';
@@ -125,6 +126,8 @@ export function App() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'alive' | 'dead'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [modalProject, setModalProject] = useState<ProjectStatus | null>(null);
+  const closeModal = useCallback(() => setModalProject(null), []);
 
   const navigate = useCallback((path: RoutePath) => {
     if (window.location.pathname !== path) {
@@ -399,7 +402,11 @@ export function App() {
                     {/* Mobile Stacked List */}
                     <div className="md:hidden divide-y divide-ed-rule border-y border-ed-ink bg-white">
                       {filteredProjects.map((project) => (
-                        <article key={project.id} className="py-4 space-y-2.5">
+                        <article
+                          key={project.id}
+                          onClick={() => setModalProject(project)}
+                          className="py-4 space-y-2.5 cursor-pointer hover:bg-ed-paper-2/60"
+                        >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="font-serif-ed text-base font-semibold text-ed-ink">
@@ -417,6 +424,7 @@ export function App() {
                               href={project.url}
                               target="_blank"
                               rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
                               className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
                             >
                               {stripProtocol(project.url)}
@@ -466,7 +474,11 @@ export function App() {
                         </thead>
                         <tbody className="divide-y divide-ed-rule bg-white">
                           {filteredProjects.map((project) => (
-                            <tr key={project.id} className="transition-colors hover:bg-ed-paper-2/60">
+                            <tr
+                              key={project.id}
+                              onClick={() => setModalProject(project)}
+                              className="cursor-pointer transition-colors hover:bg-ed-navy-tint/60"
+                            >
                               <td className="px-4 py-4 align-middle">
                                 <div className="font-serif-ed text-base font-semibold text-ed-ink">
                                   {project.name}
@@ -480,6 +492,7 @@ export function App() {
                                   href={project.url}
                                   target="_blank"
                                   rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
                                   className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
                                 >
                                   {stripProtocol(project.url)}
@@ -513,7 +526,8 @@ export function App() {
                     {filteredProjects.map((project) => (
                       <article
                         key={project.id}
-                        className="flex flex-col justify-between border border-ed-rule bg-white p-7 transition-colors hover:border-ed-ink"
+                        onClick={() => setModalProject(project)}
+                        className="flex flex-col justify-between border border-ed-rule bg-white p-7 cursor-pointer transition-colors hover:border-ed-ink"
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
@@ -546,7 +560,7 @@ export function App() {
                               </dd>
                             </div>
                           </dl>
-                          <div className="mt-4">
+                          <div className="mt-4" onClick={(e) => e.stopPropagation()}>
                             <ArrowLink href={project.url} external>
                               {stripProtocol(project.url)}
                             </ArrowLink>
@@ -574,6 +588,7 @@ export function App() {
       </main>
 
       <Footer onNavigate={navigate} />
+      <ProjectHistoryModal project={modalProject} onClose={closeModal} />
     </div>
   );
 }
