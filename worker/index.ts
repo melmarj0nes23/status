@@ -8,12 +8,12 @@ export interface Env {
   ADMIN_SECRET?: string;
 }
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: unknown, status = 200, cacheSeconds = 0): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
+      'Cache-Control': cacheSeconds > 0 ? `public, max-age=${cacheSeconds}` : 'no-store',
     },
   });
 }
@@ -60,7 +60,7 @@ async function getStatusPayload(db: D1Database, manualCheckEnabled: boolean) {
       lastUpdated,
     },
     meta: {
-      intervalMinutes: 2,
+      intervalMinutes: 5,
       batchSize: MAX_BATCH_SIZE,
       manualCheckEnabled,
     },
@@ -165,7 +165,7 @@ export default {
       }
 
       await syncProjects(env.DB);
-      const batchResult = await runCheckBatch(env.DB, MAX_BATCH_SIZE);
+      const batchResult = await runCheckBatch(env.DB, MAX_BATCH_SIZE, fetch, false);
       const payload = await getStatusPayload(env.DB, isLocalRequest(url));
       return jsonResponse({ ...payload, batchResult });
     }
@@ -500,11 +500,15 @@ export default {
     return env.ASSETS.fetch(request);
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       (async () => {
-        await syncProjects(env.DB);
-        await runCheckBatch(env.DB, MAX_BATCH_SIZE);
+        // Sync project list once per hour (minutes 0-4) to avoid unnecessary D1 writes
+        const minute = new Date(controller.scheduledTime).getUTCMinutes();
+        if (minute < 5) {
+          await syncProjects(env.DB);
+        }
+        await runCheckBatch(env.DB, MAX_BATCH_SIZE, fetch, true);
       })()
     );
   },

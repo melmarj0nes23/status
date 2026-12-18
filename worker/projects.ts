@@ -212,9 +212,7 @@ export async function syncProjects(db: D1Database, fetchImpl: typeof fetch = fet
       .prepare(
         `INSERT INTO projects (name, url, category, description)
          VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(url) DO UPDATE SET
-           name = CASE WHEN projects.category = 'Discovered' THEN excluded.name ELSE projects.name END,
-           updated_at = datetime('now')`
+         ON CONFLICT(url) DO NOTHING`
       )
       .bind(project.name, project.url, project.category, project.description)
   );

@@ -82,16 +82,29 @@ export async function checkProjectUrl(
 
 /**
  * Checks up to `batchSize` projects (oldest checked first) and persists results to D1.
+ * When `respectIntervals` is true, only checks items due per category interval:
+ * - Public API: every 15 minutes
+ * - BetterLGU: every 20 minutes
+ * - Projects (all others): every 10 minutes
  */
 export async function runCheckBatch(
   db: D1Database,
   batchSize = MAX_BATCH_SIZE,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  respectIntervals = true
 ): Promise<{ checked: number; alive: number; dead: number }> {
+  const whereClause = respectIntervals
+    ? `WHERE last_checked_at IS NULL
+         OR (category = 'Public API' AND last_checked_at <= datetime('now', '-15 minutes'))
+         OR (category = 'BetterLGU' AND last_checked_at <= datetime('now', '-20 minutes'))
+         OR (category NOT IN ('Public API', 'BetterLGU') AND last_checked_at <= datetime('now', '-10 minutes'))`
+    : '';
+
   const { results } = await db
     .prepare(
       `SELECT id, name, url, category, description, is_alive, status_code, latency_ms, error_message, last_checked_at
        FROM projects
+       ${whereClause}
        ORDER BY last_checked_at ASC NULLS FIRST, id ASC
        LIMIT ?1`
     )
