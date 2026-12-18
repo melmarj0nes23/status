@@ -90,21 +90,21 @@ export function HistoryPage() {
 
   return (
     <>
-      {/* Light PageMasthead (design.md Section 7) */}
-      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-16 max-md:py-7">
+      {/* Light PageMasthead */}
+      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-8 max-md:py-5">
         <Container>
           <Eyebrow tone="navy">Historical Data</Eyebrow>
-          <h1 className="mt-3 font-serif-ed font-bold text-[clamp(32px,5vw,56px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
+          <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
             Daily Timeline &amp; Reliability Ledger
           </h1>
-          <p className="mt-4 max-w-2xl font-sans-ed text-lg leading-relaxed text-ed-ink-2 max-md:text-[15px] max-md:leading-snug">
+          <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-ed-ink-2 max-md:text-sm">
             Day-by-day availability breakdown and per-project reliability records. Click any
             project in the ledger to inspect its individual check history.
           </p>
         </Container>
       </section>
 
-      <Container className="mt-12 space-y-14 max-md:mt-8 max-md:space-y-10">
+      <Container className="mt-8 space-y-10 max-md:mt-5 max-md:space-y-8">
         {error && (
           <div
             role="alert"

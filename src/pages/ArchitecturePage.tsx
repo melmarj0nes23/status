@@ -3,20 +3,20 @@ import { Container, Eyebrow, Notice, SectionHeader } from '../components/ui';
 export function ArchitecturePage() {
   return (
     <>
-      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-16 max-md:py-7">
+      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-8 max-md:py-5">
         <Container>
           <Eyebrow tone="navy">System Design</Eyebrow>
-          <h1 className="mt-3 font-serif-ed font-bold text-[clamp(32px,5vw,56px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
+          <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
             Schedule &amp; Architecture
           </h1>
-          <p className="mt-4 max-w-2xl font-sans-ed text-lg leading-relaxed text-ed-ink-2 max-md:text-[15px] max-md:leading-snug">
+          <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-ed-ink-2 max-md:text-sm">
             Engineered to run indefinitely at $0/month on Cloudflare Workers, Cron Triggers, D1,
             and Workers Static Assets.
           </p>
         </Container>
       </section>
 
-      <section className="mt-16 max-md:mt-8">
+      <section className="mt-8 max-md:mt-5">
         <Container>
           <SectionHeader
             title="Free-Tier Resource Budget"
@@ -59,9 +59,9 @@ export function ArchitecturePage() {
               </div>
               <div className="font-sans-ed text-sm leading-relaxed text-ed-ink-2">
                 <strong className="font-semibold text-ed-ink">Cloudflare D1 (SQLite)</strong> stores
-                current project statuses and history logs (~11,520 row writes/day out of 100,000
-                free daily writes; healthy logs older than 30 days are pruned automatically while
-                downtime incidents are preserved).
+                current project statuses and history logs (capped at 12,000 automated checks/day
+                with 300s edge caching; healthy logs older than 14 days are pruned automatically
+                while downtime incidents are preserved).
               </div>
             </div>
 

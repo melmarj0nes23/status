@@ -2,20 +2,23 @@ import { useEffect, useState } from 'react';
 import { Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
 import { cn } from '../lib/cn';
 
-interface IncidentRow {
-  id: number;
+interface IncidentGroup {
   project_id: number;
   project_name: string;
   project_url: string;
   project_category: string;
+  current_is_alive: number | null;
+  day: string;
   status_code: number | null;
-  latency_ms: number | null;
   error_message: string | null;
-  checked_at: string;
+  occurrences: number;
+  first_seen: string;
+  last_seen: string;
+  avg_latency_ms: number | null;
 }
 
 interface IncidentsResponse {
-  incidents: IncidentRow[];
+  incidents: IncidentGroup[];
   pagination: {
     page: number;
     pageSize: number;
@@ -28,12 +31,19 @@ function stripProtocol(url: string): string {
   return url.replace(/^https?:\/\//, '');
 }
 
-function formatTimestamp(iso: string): string {
+function formatCause(errorMessage: string | null, statusCode: number | null): string {
+  const raw = errorMessage ?? `HTTP ${statusCode ?? 'Error'}`;
+  return raw.replace(/Bot Protection \((?:Vercel Challenge|Cloudflare WAF)\s*·\s*(HTTP \d+)\)/i, 'Bot Protection ($1)');
+}
+
+function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   }).format(date);
 }
 
@@ -83,27 +93,27 @@ export function IncidentsPage() {
 
   return (
     <>
-      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-16 max-md:py-7">
+      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-8 max-md:py-5">
         <Container>
           <Eyebrow tone="red">Downtime Archive</Eyebrow>
-          <h1 className="mt-3 font-serif-ed font-bold text-[clamp(32px,5vw,56px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
+          <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
             Incidents &amp; Downtime Log
           </h1>
-          <p className="mt-4 max-w-2xl font-sans-ed text-lg leading-relaxed text-ed-ink-2 max-md:text-[15px] max-md:leading-snug">
-            Permanent chronological archive of all failed checks, HTTP errors, and timeouts
-            recorded across monitored BetterGov.ph projects, APIs, and BetterLGU portals.
+          <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-ed-ink-2 max-md:text-sm">
+            Grouped daily outage episodes across monitored BetterGov.ph projects, APIs, and
+            BetterLGU portals—eliminating duplicate check noise.
           </p>
         </Container>
       </section>
 
-      <section className="mt-16 max-md:mt-8">
+      <section className="mt-8 max-md:mt-5">
         <Container>
           <SectionHeader
-            title="Recorded Downtimes"
+            title="Grouped Incidents"
             meta={
               <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
                 {pagination && pagination.total > 0
-                  ? `Showing ${startRank}–${endRank} of ${pagination.total} incidents · 50 per page`
+                  ? `Showing ${startRank}–${endRank} of ${pagination.total} incident groups · 50 per page`
                   : '0 recorded incidents'}
               </span>
             }
@@ -135,41 +145,50 @@ export function IncidentsPage() {
             <>
               {/* Mobile Stacked Cards */}
               <div className="md:hidden divide-y divide-ed-rule border-y border-ed-ink bg-white">
-                {incidents.map((item, idx) => (
-                  <article key={item.id} className="py-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                          #{startRank + idx} · {item.project_category}
+                {incidents.map((item, idx) => {
+                  const isOngoing = item.current_is_alive === 0;
+                  return (
+                    <article
+                      key={`${item.project_id}-${item.day}-${item.status_code ?? 'x'}-${idx}`}
+                      className="py-4 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
+                            #{startRank + idx} · {item.project_category} · {item.occurrences}× failed
+                          </div>
+                          <div className="mt-0.5 font-serif-ed text-base font-semibold text-ed-ink">
+                            {item.project_name}
+                          </div>
                         </div>
-                        <div className="mt-0.5 font-serif-ed text-base font-semibold text-ed-ink">
-                          {item.project_name}
-                        </div>
+                        <Flag tone={isOngoing ? 'red' : 'success'}>
+                          {isOngoing ? 'Ongoing' : 'Resolved'}
+                        </Flag>
                       </div>
-                      <Flag tone="red">Dead</Flag>
-                    </div>
 
-                    <div className="font-mono-ed text-xs">
-                      <a
-                        href={item.project_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
-                      >
-                        {stripProtocol(item.project_url)}
-                      </a>
-                    </div>
+                      <div className="font-mono-ed text-xs">
+                        <a
+                          href={item.project_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
+                        >
+                          {stripProtocol(item.project_url)}
+                        </a>
+                      </div>
 
-                    <div className="font-mono-ed text-xs text-ed-red-ink">
-                      {item.error_message ?? `HTTP ${item.status_code ?? 'Error'}`}
-                    </div>
+                      <div className="font-mono-ed text-xs text-ed-red-ink">
+                        {formatCause(item.error_message, item.status_code)}
+                      </div>
 
-                    <div className="font-mono-ed text-[11px] tabular-nums text-ed-ink-3">
-                      {formatTimestamp(item.checked_at)} · HTTP {item.status_code ?? '—'} ·{' '}
-                      {item.latency_ms != null ? `${item.latency_ms} ms` : '—'}
-                    </div>
-                  </article>
-                ))}
+                      <div className="font-mono-ed text-[11px] tabular-nums text-ed-ink-3">
+                        {formatTime(item.first_seen)}
+                        {item.occurrences > 1 ? ` → ${formatTime(item.last_seen)}` : ''} · HTTP{' '}
+                        {item.status_code ?? '—'}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
 
               {/* Desktop Table */}
@@ -178,56 +197,65 @@ export function IncidentsPage() {
                   <thead>
                     <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
                       <th className="px-4 py-3.5">#</th>
-                      <th className="px-4 py-3.5">Checked At</th>
                       <th className="px-4 py-3.5">Project</th>
                       <th className="px-4 py-3.5">Category</th>
                       <th className="px-4 py-3.5">URL</th>
-                      <th className="px-4 py-3.5 text-right">HTTP</th>
-                      <th className="px-4 py-3.5 text-right">Latency</th>
+                      <th className="px-4 py-3.5 text-center">State</th>
+                      <th className="px-4 py-3.5 text-right">Hits</th>
+                      <th className="px-4 py-3.5">Outage Period</th>
                       <th className="px-4 py-3.5 text-right">Cause</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ed-rule bg-white">
-                    {incidents.map((item, idx) => (
-                      <tr key={item.id} className="transition-colors hover:bg-ed-paper-2/60">
-                        <td className="px-4 py-3.5 align-middle font-mono-ed text-xs tabular-nums text-ed-ink-3">
-                          {startRank + idx}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle font-mono-ed text-xs tabular-nums text-ed-ink-3 whitespace-nowrap">
-                          {formatTimestamp(item.checked_at)}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle font-serif-ed text-sm font-semibold text-ed-ink">
-                          {item.project_name}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle font-mono-ed text-[11px] uppercase tracking-[0.12em] text-ed-ink-3 whitespace-nowrap">
-                          {item.project_category}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle font-mono-ed text-xs">
-                          <a
-                            href={item.project_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
-                          >
-                            {stripProtocol(item.project_url)}
-                          </a>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-right font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                          {item.status_code ?? '—'}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-right font-mono-ed text-xs tabular-nums text-ed-ink-2 whitespace-nowrap">
-                          {item.latency_ms != null ? `${item.latency_ms} ms` : '—'}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-right font-mono-ed text-xs text-ed-red-ink">
-                          {item.error_message ?? `HTTP ${item.status_code ?? 'Error'}`}
-                        </td>
-                      </tr>
-                    ))}
+                    {incidents.map((item, idx) => {
+                      const isOngoing = item.current_is_alive === 0;
+                      return (
+                        <tr
+                          key={`${item.project_id}-${item.day}-${item.status_code ?? 'x'}-${idx}`}
+                          className="transition-colors hover:bg-ed-paper-2/60"
+                        >
+                          <td className="px-4 py-3.5 align-middle font-mono-ed text-xs tabular-nums text-ed-ink-3">
+                            {startRank + idx}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle font-serif-ed text-sm font-semibold text-ed-ink">
+                            {item.project_name}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle font-mono-ed text-[11px] uppercase tracking-[0.12em] text-ed-ink-3 whitespace-nowrap">
+                            {item.project_category}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle font-mono-ed text-xs">
+                            <a
+                              href={item.project_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-ed-navy underline underline-offset-2 hover:text-ed-red break-all"
+                            >
+                              {stripProtocol(item.project_url)}
+                            </a>
+                          </td>
+                          <td className="px-4 py-3.5 align-middle text-center">
+                            <Flag tone={isOngoing ? 'red' : 'success'}>
+                              {isOngoing ? 'Ongoing' : 'Resolved'}
+                            </Flag>
+                          </td>
+                          <td className="px-4 py-3.5 align-middle text-right font-mono-ed text-xs font-semibold tabular-nums text-ed-ink">
+                            {item.occurrences}×
+                          </td>
+                          <td className="px-4 py-3.5 align-middle font-mono-ed text-xs tabular-nums text-ed-ink-3 whitespace-nowrap">
+                            {formatTime(item.first_seen)}
+                            {item.occurrences > 1 ? ` – ${formatTime(item.last_seen)}` : ''}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle text-right font-mono-ed text-xs text-ed-red-ink">
+                            {formatCause(item.error_message, item.status_code)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
-              {/* Square-Cornered Pagination (design.md Section 7) */}
+              {/* Square-Cornered Pagination */}
               {pagination && pagination.totalPages > 1 && (
                 <nav
                   aria-label="Pagination"

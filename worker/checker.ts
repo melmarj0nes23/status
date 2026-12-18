@@ -20,6 +20,23 @@ export interface ProjectRow {
 
 // Keep each cron run safely below Cloudflare Workers Free Tier's 50 subrequest limit.
 export const MAX_BATCH_SIZE = 20;
+// Self-imposed daily check cap (~48k D1 rows_written including updates & indexes, <50% of 100k limit)
+export const DAILY_CHECK_CAP = 12000;
+
+function detectBotProtection(response: Response): string | null {
+  const vercelMitigated = response.headers.get('x-vercel-mitigated');
+  const cfMitigated = response.headers.get('cf-mitigated');
+  if (
+    vercelMitigated ||
+    response.headers.has('x-vercel-challenge-token') ||
+    cfMitigated?.toLowerCase() === 'challenge' ||
+    response.status === 429
+  ) {
+    return `Bot Protection (HTTP ${response.status})`;
+  }
+
+  return null;
+}
 
 /**
  * Checks whether a project URL responds with a healthy HTTP status (200-399).
@@ -53,12 +70,15 @@ export async function checkProjectUrl(
 
     const latencyMs = Date.now() - start;
     const isAlive = response.status >= 200 && response.status < 400;
+    const botProtection = !isAlive ? detectBotProtection(response) : null;
 
     return {
       isAlive,
       statusCode: response.status,
       latencyMs,
-      errorMessage: isAlive ? null : `HTTP ${response.status} ${response.statusText}`.trim(),
+      errorMessage: isAlive
+        ? null
+        : botProtection ?? `HTTP ${response.status} ${response.statusText}`.trim(),
     };
   } catch (err) {
     const latencyMs = Date.now() - start;
@@ -93,6 +113,15 @@ export async function runCheckBatch(
   fetchImpl: typeof fetch = fetch,
   respectIntervals = true
 ): Promise<{ checked: number; alive: number; dead: number }> {
+  if (respectIntervals) {
+    const todayRow = await db
+      .prepare(`SELECT COUNT(*) AS count FROM check_logs WHERE checked_at >= date('now')`)
+      .first<{ count: number }>();
+    if ((todayRow?.count ?? 0) >= DAILY_CHECK_CAP) {
+      return { checked: 0, alive: 0, dead: 0 };
+    }
+  }
+
   const whereClause = respectIntervals
     ? `WHERE last_checked_at IS NULL
          OR (category = 'Public API' AND last_checked_at <= datetime('now', '-15 minutes'))
@@ -174,10 +203,10 @@ export async function runCheckBatch(
     );
   }
 
-  // Prune healthy logs older than 30 days while preserving downtime incidents
+  // Prune healthy logs older than 14 days while preserving downtime incidents
   statements.push(
     db.prepare(
-      `DELETE FROM check_logs WHERE is_alive = 1 AND checked_at < datetime('now', '-30 days')`
+      `DELETE FROM check_logs WHERE is_alive = 1 AND checked_at < datetime('now', '-14 days')`
     )
   );
 

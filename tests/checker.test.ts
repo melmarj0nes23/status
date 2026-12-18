@@ -48,3 +48,27 @@ test('checkProjectUrl handles network errors gracefully', async () => {
   assert.equal(result.statusCode, null);
   assert.equal(result.errorMessage, 'DNS resolution failed');
 });
+
+test('checkProjectUrl detects Vercel and Cloudflare bot protection headers', async () => {
+  const vercelFetch = (async () =>
+    new Response(null, {
+      status: 429,
+      headers: { 'x-vercel-mitigated': 'challenge' },
+    })) as unknown as typeof fetch;
+
+  const vercelResult = await checkProjectUrl('https://bettertaalbatangas.org', 5000, vercelFetch);
+  assert.equal(vercelResult.isAlive, false);
+  assert.equal(vercelResult.statusCode, 429);
+  assert.equal(vercelResult.errorMessage, 'Bot Protection (HTTP 429)');
+
+  const cfFetch = (async () =>
+    new Response(null, {
+      status: 403,
+      headers: { 'cf-mitigated': 'challenge' },
+    })) as unknown as typeof fetch;
+
+  const cfResult = await checkProjectUrl('https://example.bettergov.ph', 5000, cfFetch);
+  assert.equal(cfResult.isAlive, false);
+  assert.equal(cfResult.statusCode, 403);
+  assert.equal(cfResult.errorMessage, 'Bot Protection (HTTP 403)');
+});

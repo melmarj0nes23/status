@@ -236,7 +236,7 @@ function LatencyAreaChart({ trends }: { trends: DailyTrend[] }) {
 }
 
 export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => void }) {
-  const [days, setDays] = useState<1 | 7 | 30>(30);
+  const [days, setDays] = useState<1 | 7 | 30>(7);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -396,15 +396,15 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
   return (
     <>
       {/* Hero Banner (Flat ed-navy-2, time-window controls) */}
-      <section className="bg-ed-navy-2 text-white py-12 max-md:py-7">
+      <section className="bg-ed-navy-2 text-white py-8 max-md:py-5">
         <Container>
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
               <Eyebrow tone="onDark">Data Aggregation &amp; Insights</Eyebrow>
-              <h1 className="mt-2 font-serif-ed font-bold text-[clamp(30px,4.5vw,48px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
+              <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
                 Performance &amp; Reliability Dashboard
               </h1>
-              <p className="mt-3 max-w-2xl font-sans-ed text-base leading-relaxed text-white/85 max-md:text-sm">
+              <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-white/85 max-md:text-sm">
                 Category comparisons, best &amp; worst performing BetterGov.ph portals and APIs, and
                 latency trends across the selected reporting window.
               </p>

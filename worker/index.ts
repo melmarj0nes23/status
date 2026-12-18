@@ -18,6 +18,52 @@ function jsonResponse(data: unknown, status = 200, cacheSeconds = 0): Response {
   });
 }
 
+async function withEdgeCache(
+  request: Request,
+  ctx: ExecutionContext,
+  ttlSeconds: number,
+  producer: () => Promise<Response>
+): Promise<Response> {
+  const url = new URL(request.url);
+  if (isLocalRequest(url) || url.searchParams.has('fresh')) {
+    return producer();
+  }
+
+  const cache = (caches as unknown as { default?: Cache }).default;
+  if (!cache) {
+    return producer();
+  }
+
+  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const response = await producer();
+  if (response.ok) {
+    const toCache = new Response(response.body, response);
+    toCache.headers.set('Cache-Control', `public, max-age=${ttlSeconds}`);
+    ctx.waitUntil(cache.put(cacheKey, toCache.clone()));
+    return toCache;
+  }
+  return response;
+}
+
+async function purgeApiCache(origin: string, ctx: ExecutionContext): Promise<void> {
+  const cache = (caches as unknown as { default?: Cache }).default;
+  if (!cache) return;
+  const targets = [
+    `${origin}/api/status`,
+    `${origin}/api/history`,
+    `${origin}/api/overview?days=1`,
+    `${origin}/api/overview?days=7`,
+    `${origin}/api/overview?days=30`,
+    `${origin}/api/incidents?page=1`,
+  ];
+  ctx.waitUntil(Promise.all(targets.map((u) => cache.delete(new Request(u, { method: 'GET' })))));
+}
+
 async function getStatusPayload(db: D1Database, manualCheckEnabled: boolean) {
   const { results } = await db
     .prepare(
@@ -133,7 +179,7 @@ function validateProjectInput(body: unknown): {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/health') {
@@ -141,13 +187,15 @@ export default {
     }
 
     if (url.pathname === '/api/status' && request.method === 'GET') {
-      const manualCheckEnabled = isLocalRequest(url);
-      let payload = await getStatusPayload(env.DB, manualCheckEnabled);
-      if (payload.projects.length === 0) {
-        await syncProjects(env.DB);
-        payload = await getStatusPayload(env.DB, manualCheckEnabled);
-      }
-      return jsonResponse(payload);
+      return withEdgeCache(request, ctx, 300, async () => {
+        const manualCheckEnabled = isLocalRequest(url);
+        let payload = await getStatusPayload(env.DB, manualCheckEnabled);
+        if (payload.projects.length === 0) {
+          await syncProjects(env.DB);
+          payload = await getStatusPayload(env.DB, manualCheckEnabled);
+        }
+        return jsonResponse(payload);
+      });
     }
 
     if (url.pathname === '/api/admin/verify' && request.method === 'POST') {
@@ -167,6 +215,7 @@ export default {
       await syncProjects(env.DB);
       const batchResult = await runCheckBatch(env.DB, MAX_BATCH_SIZE, fetch, false);
       const payload = await getStatusPayload(env.DB, isLocalRequest(url));
+      await purgeApiCache(url.origin, ctx);
       return jsonResponse({ ...payload, batchResult });
     }
 
@@ -196,6 +245,7 @@ export default {
           )
           .first<ProjectRow>();
 
+        await purgeApiCache(url.origin, ctx);
         return jsonResponse({ project: result }, 201);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to create project';
@@ -246,6 +296,7 @@ export default {
           if (!updated) {
             return jsonResponse({ error: 'Project not found.' }, 404);
           }
+          await purgeApiCache(url.origin, ctx);
           return jsonResponse({ project: updated });
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Failed to update project';
@@ -265,185 +316,28 @@ export default {
         if (!deleted.meta.changes) {
           return jsonResponse({ error: 'Project not found.' }, 404);
         }
+        await purgeApiCache(url.origin, ctx);
         return jsonResponse({ deletedId: projectId });
       }
     }
 
     if (url.pathname === '/api/overview' && request.method === 'GET') {
-      const daysParam = Number(url.searchParams.get('days') || '30');
-      const days = [1, 7, 30].includes(daysParam) ? daysParam : 30;
-      const sinceModifier = `-${days} days`;
+      return withEdgeCache(request, ctx, 300, async () => {
+        const daysParam = Number(url.searchParams.get('days') || '30');
+        const days = [1, 7, 30].includes(daysParam) ? daysParam : 30;
+        const sinceModifier = `-${days} days`;
 
-      const [
-        { results: projects },
-        { results: dailyTrends },
-        { results: projectStats },
-        { results: errorLogs },
-      ] = await Promise.all([
-        env.DB.prepare(
-          `SELECT id, name, url, category, description, is_alive, status_code, latency_ms, error_message, last_checked_at
-           FROM projects
-           ORDER BY name ASC`
-        ).all<ProjectRow>(),
-        env.DB.prepare(
-          `SELECT substr(checked_at, 1, 10) AS day,
-                  COUNT(*) AS total,
-                  SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive,
-                  SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
-                  ROUND(AVG(latency_ms)) AS avg_latency_ms
-           FROM check_logs
-           WHERE checked_at >= datetime('now', ?1)
-           GROUP BY day
-           ORDER BY day ASC`
-        )
-          .bind(sinceModifier)
-          .all<{ day: string; total: number; alive: number; dead: number; avg_latency_ms: number | null }>(),
-        env.DB.prepare(
-          `SELECT p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms,
-                  COUNT(l.id) AS total_checks,
-                  SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
-                  SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
-                  ROUND(AVG(l.latency_ms)) AS avg_latency_ms,
-                  MAX(l.latency_ms) AS peak_latency_ms
-           FROM projects p
-           LEFT JOIN check_logs l
-             ON l.project_id = p.id AND l.checked_at >= datetime('now', ?1)
-           GROUP BY p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms
-           ORDER BY p.name ASC`
-        )
-          .bind(sinceModifier)
-          .all(),
-        env.DB.prepare(
-          `SELECT status_code, error_message
-           FROM check_logs
-           WHERE is_alive = 0 AND checked_at >= datetime('now', ?1)`
-        )
-          .bind(sinceModifier)
-          .all<{ status_code: number | null; error_message: string | null }>(),
-      ]);
-
-      const causes = { timeout: 0, http5xx: 0, http4xx: 0, network: 0 };
-      for (const row of errorLogs ?? []) {
-        const msg = (row.error_message ?? '').toLowerCase();
-        if (msg.includes('timeout')) {
-          causes.timeout += 1;
-        } else if (row.status_code && row.status_code >= 500) {
-          causes.http5xx += 1;
-        } else if (row.status_code && row.status_code >= 400) {
-          causes.http4xx += 1;
-        } else {
-          causes.network += 1;
-        }
-      }
-
-      return jsonResponse({
-        days,
-        projects: projects ?? [],
-        dailyTrends: dailyTrends ?? [],
-        projectStats: projectStats ?? [],
-        incidentCauses: [
-          {
-            key: 'timeout',
-            label: 'Request Timed Out',
-            count: causes.timeout,
-            description: 'Endpoint did not respond within the 8-second health-check timeout.',
-          },
-          {
-            key: 'http5xx',
-            label: 'Server Error (HTTP 5xx)',
-            count: causes.http5xx,
-            description: 'Origin or Cloudflare edge returned a 500–599 server error.',
-          },
-          {
-            key: 'http4xx',
-            label: 'Client / Access Error (HTTP 4xx)',
-            count: causes.http4xx,
-            description: 'Endpoint returned a 400–499 status (Not Found, Forbidden, or blocked).',
-          },
-          {
-            key: 'network',
-            label: 'DNS / Network Failure',
-            count: causes.network,
-            description: 'Connection failed before an HTTP response could be received.',
-          },
-        ],
-      });
-    }
-
-    if (url.pathname === '/api/incidents' && request.method === 'GET') {
-      const pageParam = Number(url.searchParams.get('page') || '1');
-      const page = Number.isFinite(pageParam) && pageParam >= 1 ? Math.floor(pageParam) : 1;
-      const pageSize = 50;
-      const offset = (page - 1) * pageSize;
-
-      const [{ results: incidents }, countRow] = await Promise.all([
-        env.DB.prepare(
-          `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url, p.category AS project_category,
-                  l.status_code, l.latency_ms, l.error_message, l.checked_at
-           FROM check_logs l
-           JOIN projects p ON p.id = l.project_id
-           WHERE l.is_alive = 0
-           ORDER BY l.checked_at DESC, l.id DESC
-           LIMIT ?1 OFFSET ?2`
-        )
-          .bind(pageSize, offset)
-          .all(),
-        env.DB.prepare(`SELECT COUNT(*) AS total FROM check_logs WHERE is_alive = 0`).first<{
-          total: number;
-        }>(),
-      ]);
-
-      const total = countRow?.total ?? 0;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-      return jsonResponse({
-        incidents: incidents ?? [],
-        pagination: {
-          page,
-          pageSize,
-          total,
-          totalPages,
-        },
-      });
-    }
-
-    if (url.pathname === '/api/history' && request.method === 'GET') {
-      const projectIdParam = url.searchParams.get('projectId');
-      const projectId = projectIdParam ? Number(projectIdParam) : null;
-
-      const logsQuery = projectId
-        ? env.DB.prepare(
-            `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
-                    l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
-             FROM check_logs l
-             JOIN projects p ON p.id = l.project_id
-             WHERE l.project_id = ?1
-             ORDER BY l.checked_at DESC, l.id DESC
-             LIMIT 100`
-          ).bind(projectId)
-        : env.DB.prepare(
-            `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
-                    l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
-             FROM check_logs l
-             JOIN projects p ON p.id = l.project_id
-             ORDER BY l.checked_at DESC, l.id DESC
-             LIMIT 100`
-          );
-
-      const [{ results: logs }, { results: projectStats }, { results: dailyHistory }] =
-        await Promise.all([
-          logsQuery.all(),
+        const [
+          { results: projects },
+          { results: dailyTrends },
+          { results: projectStats },
+          { results: errorLogs },
+        ] = await Promise.all([
           env.DB.prepare(
-            `SELECT p.id, p.name, p.url, p.category,
-                    COUNT(l.id) AS total_checks,
-                    SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
-                    SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
-                    ROUND(AVG(l.latency_ms)) AS avg_latency_ms
-             FROM projects p
-             LEFT JOIN check_logs l ON l.project_id = p.id
-             GROUP BY p.id, p.name, p.url, p.category
-             ORDER BY p.name ASC`
-          ).all(),
+            `SELECT id, name, url, category, description, is_alive, status_code, latency_ms, error_message, last_checked_at
+             FROM projects
+             ORDER BY name ASC`
+          ).all<ProjectRow>(),
           env.DB.prepare(
             `SELECT substr(checked_at, 1, 10) AS day,
                     COUNT(*) AS total,
@@ -451,50 +345,236 @@ export default {
                     SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
                     ROUND(AVG(latency_ms)) AS avg_latency_ms
              FROM check_logs
-             WHERE checked_at >= datetime('now', '-30 days')
+             WHERE checked_at >= datetime('now', ?1)
              GROUP BY day
-             ORDER BY day DESC`
-          ).all(),
+             ORDER BY day ASC`
+          )
+            .bind(sinceModifier)
+            .all<{ day: string; total: number; alive: number; dead: number; avg_latency_ms: number | null }>(),
+          env.DB.prepare(
+            `SELECT p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms,
+                    COUNT(l.id) AS total_checks,
+                    SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                    SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                    ROUND(AVG(l.latency_ms)) AS avg_latency_ms,
+                    MAX(l.latency_ms) AS peak_latency_ms
+             FROM projects p
+             LEFT JOIN check_logs l
+               ON l.project_id = p.id AND l.checked_at >= datetime('now', ?1)
+             GROUP BY p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms
+             ORDER BY p.name ASC`
+          )
+            .bind(sinceModifier)
+            .all(),
+          env.DB.prepare(
+            `SELECT status_code, error_message
+             FROM check_logs
+             WHERE is_alive = 0 AND checked_at >= datetime('now', ?1)`
+          )
+            .bind(sinceModifier)
+            .all<{ status_code: number | null; error_message: string | null }>(),
         ]);
 
-      return jsonResponse({
-        logs: logs ?? [],
-        projectStats: projectStats ?? [],
-        dailyHistory: dailyHistory ?? [],
+        const causes = { botProtection: 0, timeout: 0, http5xx: 0, http4xx: 0, network: 0 };
+        for (const row of errorLogs ?? []) {
+          const msg = (row.error_message ?? '').toLowerCase();
+          if (msg.includes('bot protection')) {
+            causes.botProtection += 1;
+          } else if (msg.includes('timeout')) {
+            causes.timeout += 1;
+          } else if (row.status_code && row.status_code >= 500) {
+            causes.http5xx += 1;
+          } else if (row.status_code && row.status_code >= 400) {
+            causes.http4xx += 1;
+          } else {
+            causes.network += 1;
+          }
+        }
+
+        return jsonResponse({
+          days,
+          projects: projects ?? [],
+          dailyTrends: dailyTrends ?? [],
+          projectStats: projectStats ?? [],
+          incidentCauses: [
+            {
+              key: 'botProtection',
+              label: 'Bot Protection / WAF Challenge',
+              count: causes.botProtection,
+              description: 'Site is online for browsers but blocks automated checks with a WAF or JS challenge.',
+            },
+            {
+              key: 'timeout',
+              label: 'Request Timed Out',
+              count: causes.timeout,
+              description: 'Endpoint did not respond within the 8-second health-check timeout.',
+            },
+            {
+              key: 'http5xx',
+              label: 'Server Error (HTTP 5xx)',
+              count: causes.http5xx,
+              description: 'Origin or Cloudflare edge returned a 500–599 server error.',
+            },
+            {
+              key: 'http4xx',
+              label: 'Client / Access Error (HTTP 4xx)',
+              count: causes.http4xx,
+              description: 'Endpoint returned a 400–499 status (Not Found, Forbidden, or blocked).',
+            },
+            {
+              key: 'network',
+              label: 'DNS / Network Failure',
+              count: causes.network,
+              description: 'Connection failed before an HTTP response could be received.',
+            },
+          ],
+        });
+      });
+    }
+
+    if (url.pathname === '/api/incidents' && request.method === 'GET') {
+      return withEdgeCache(request, ctx, 300, async () => {
+        const pageParam = Number(url.searchParams.get('page') || '1');
+        const page = Number.isFinite(pageParam) && pageParam >= 1 ? Math.floor(pageParam) : 1;
+        const pageSize = 50;
+        const offset = (page - 1) * pageSize;
+
+        const [{ results: incidents }, countRow] = await Promise.all([
+          env.DB.prepare(
+            `SELECT p.id AS project_id,
+                    p.name AS project_name,
+                    p.url AS project_url,
+                    p.category AS project_category,
+                    p.is_alive AS current_is_alive,
+                    (SELECT status_code FROM check_logs WHERE project_id = p.id AND is_alive = 0 ORDER BY checked_at DESC, id DESC LIMIT 1) AS status_code,
+                    (SELECT error_message FROM check_logs WHERE project_id = p.id AND is_alive = 0 ORDER BY checked_at DESC, id DESC LIMIT 1) AS error_message,
+                    COUNT(*) AS occurrences,
+                    MIN(l.checked_at) AS first_seen,
+                    MAX(l.checked_at) AS last_seen,
+                    ROUND(AVG(l.latency_ms)) AS avg_latency_ms
+             FROM check_logs l
+             JOIN projects p ON p.id = l.project_id
+             WHERE l.is_alive = 0
+             GROUP BY p.id, p.name, p.url, p.category, p.is_alive
+             ORDER BY last_seen DESC
+             LIMIT ?1 OFFSET ?2`
+          )
+            .bind(pageSize, offset)
+            .all(),
+          env.DB.prepare(
+            `SELECT COUNT(DISTINCT project_id) AS total
+             FROM check_logs
+             WHERE is_alive = 0`
+          ).first<{ total: number }>(),
+        ]);
+
+        const total = countRow?.total ?? 0;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+        return jsonResponse({
+          incidents: incidents ?? [],
+          pagination: {
+            page,
+            pageSize,
+            total,
+            totalPages,
+          },
+        });
+      });
+    }
+
+    if (url.pathname === '/api/history' && request.method === 'GET') {
+      return withEdgeCache(request, ctx, 300, async () => {
+        const projectIdParam = url.searchParams.get('projectId');
+        const projectId = projectIdParam ? Number(projectIdParam) : null;
+
+        const logsQuery = projectId
+          ? env.DB.prepare(
+              `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
+                      l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
+               FROM check_logs l
+               JOIN projects p ON p.id = l.project_id
+               WHERE l.project_id = ?1
+               ORDER BY l.checked_at DESC, l.id DESC
+               LIMIT 100`
+            ).bind(projectId)
+          : env.DB.prepare(
+              `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
+                      l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
+               FROM check_logs l
+               JOIN projects p ON p.id = l.project_id
+               ORDER BY l.checked_at DESC, l.id DESC
+               LIMIT 100`
+            );
+
+        const [{ results: logs }, { results: projectStats }, { results: dailyHistory }] =
+          await Promise.all([
+            logsQuery.all(),
+            env.DB.prepare(
+              `SELECT p.id, p.name, p.url, p.category,
+                      COUNT(l.id) AS total_checks,
+                      SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                      SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                      ROUND(AVG(l.latency_ms)) AS avg_latency_ms
+               FROM projects p
+               LEFT JOIN check_logs l ON l.project_id = p.id
+               GROUP BY p.id, p.name, p.url, p.category
+               ORDER BY p.name ASC`
+            ).all(),
+            env.DB.prepare(
+              `SELECT substr(checked_at, 1, 10) AS day,
+                      COUNT(*) AS total,
+                      SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive,
+                      SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
+                      ROUND(AVG(latency_ms)) AS avg_latency_ms
+               FROM check_logs
+               WHERE checked_at >= datetime('now', '-30 days')
+               GROUP BY day
+               ORDER BY day DESC`
+            ).all(),
+          ]);
+
+        return jsonResponse({
+          logs: logs ?? [],
+          projectStats: projectStats ?? [],
+          dailyHistory: dailyHistory ?? [],
+        });
       });
     }
 
     const historyMatch = url.pathname.match(/^\/api\/projects\/(\d+)\/history$/);
     if (historyMatch && request.method === 'GET') {
       const projectId = Number(historyMatch[1]);
-      const [{ results: logs }, stats] = await Promise.all([
-        env.DB.prepare(
-          `SELECT id, is_alive, status_code, latency_ms, error_message, checked_at
-           FROM check_logs
-           WHERE project_id = ?1
-           ORDER BY checked_at DESC, id DESC
-           LIMIT 30`
-        )
-          .bind(projectId)
-          .all(),
-        env.DB.prepare(
-          `SELECT COUNT(*) AS total_checks,
-                  SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
-                  SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
-                  ROUND(AVG(latency_ms)) AS avg_latency_ms
-           FROM check_logs
-           WHERE project_id = ?1`
-        )
-          .bind(projectId)
-          .first<{
-            total_checks: number;
-            alive_checks: number | null;
-            dead_checks: number | null;
-            avg_latency_ms: number | null;
-          }>(),
-      ]);
+      return withEdgeCache(request, ctx, 300, async () => {
+        const [{ results: logs }, stats] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, is_alive, status_code, latency_ms, error_message, checked_at
+             FROM check_logs
+             WHERE project_id = ?1
+             ORDER BY checked_at DESC, id DESC
+             LIMIT 30`
+          )
+            .bind(projectId)
+            .all(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS total_checks,
+                    SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
+                    SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
+                    ROUND(AVG(latency_ms)) AS avg_latency_ms
+             FROM check_logs
+             WHERE project_id = ?1`
+          )
+            .bind(projectId)
+            .first<{
+              total_checks: number;
+              alive_checks: number | null;
+              dead_checks: number | null;
+              avg_latency_ms: number | null;
+            }>(),
+        ]);
 
-      return jsonResponse({ logs: logs ?? [], stats: stats ?? null });
+        return jsonResponse({ logs: logs ?? [], stats: stats ?? null });
+      });
     }
 
     return env.ASSETS.fetch(request);

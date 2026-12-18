@@ -294,15 +294,15 @@ export function AdminPage({
 
   return (
     <>
-      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-16 max-md:py-7">
+      <section className="bg-ed-paper-2 border-b border-ed-ink text-ed-ink py-8 max-md:py-5">
         <Container>
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
               <Eyebrow tone="navy">Directory Management</Eyebrow>
-              <h1 className="mt-3 font-serif-ed font-bold text-[clamp(32px,5vw,56px)] leading-none tracking-[-0.02em] max-md:text-[26px]">
+              <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
                 Admin Console
               </h1>
-              <p className="mt-4 max-w-2xl font-sans-ed text-lg leading-relaxed text-ed-ink-2 max-md:text-[15px] max-md:leading-snug">
+              <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-ed-ink-2 max-md:text-sm">
                 Trigger immediate health-check batches and add, edit, or remove projects in the
                 BetterGov.ph status directory.
               </p>
@@ -332,7 +332,7 @@ export function AdminPage({
         </Container>
       </section>
 
-      <section className="mt-12 max-md:mt-8">
+      <section className="mt-8 max-md:mt-5">
         <Container>
           {feedback && (
             <div
