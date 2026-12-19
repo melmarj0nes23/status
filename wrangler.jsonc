@@ -9,8 +9,8 @@
     "not_found_handling": "single-page-application"
   },
   "triggers": {
-    // Runs every 5 minutes (288 runs/day, ~11.5% of free D1 writes)
-    "crons": ["*/5 * * * *"]
+    // Runs every 2 minutes so all 168 projects cycle every ~18 minutes
+    "crons": ["*/2 * * * *"]
   },
   "d1_databases": [
     {

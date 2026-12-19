@@ -124,9 +124,9 @@ export async function runCheckBatch(
 
   const whereClause = respectIntervals
     ? `WHERE last_checked_at IS NULL
-         OR (category = 'Public API' AND last_checked_at <= datetime('now', '-15 minutes'))
-         OR (category = 'BetterLGU' AND last_checked_at <= datetime('now', '-20 minutes'))
-         OR (category NOT IN ('Public API', 'BetterLGU') AND last_checked_at <= datetime('now', '-10 minutes'))`
+         OR (category = 'Public API' AND datetime(last_checked_at) <= datetime('now', '-15 minutes'))
+         OR (category = 'BetterLGU' AND datetime(last_checked_at) <= datetime('now', '-20 minutes'))
+         OR (category NOT IN ('Public API', 'BetterLGU') AND datetime(last_checked_at) <= datetime('now', '-10 minutes'))`
     : '';
 
   const { results } = await db
@@ -206,7 +206,7 @@ export async function runCheckBatch(
   // Prune healthy logs older than 14 days while preserving downtime incidents
   statements.push(
     db.prepare(
-      `DELETE FROM check_logs WHERE is_alive = 1 AND checked_at < datetime('now', '-14 days')`
+      `DELETE FROM check_logs WHERE is_alive = 1 AND datetime(checked_at) < datetime('now', '-14 days')`
     )
   );
 
