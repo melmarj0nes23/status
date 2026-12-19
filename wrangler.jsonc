@@ -9,14 +9,14 @@
     "not_found_handling": "single-page-application"
   },
   "triggers": {
-    // Runs every 2 minutes so all 168 projects cycle every ~18 minutes
-    "crons": ["*/2 * * * *"]
+    // Runs every 5 minutes (288 runs/day, ~23k D1 writes/day, <5% of 5M daily reads)
+    "crons": ["*/5 * * * *"]
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "bettergov-status-db",
-      "database_id": "9a55891b-1733-4576-ad44-1df2d8ab23c2"
+      "database_id": "6f3c7abf-fe67-46a0-8dd3-89683e5c12fa"
     }
   ]
 }

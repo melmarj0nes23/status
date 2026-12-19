@@ -25,7 +25,7 @@ async function withEdgeCache(
   producer: () => Promise<Response>
 ): Promise<Response> {
   const url = new URL(request.url);
-  if (isLocalRequest(url) || url.searchParams.has('fresh')) {
+  if (isLocalRequest(url)) {
     return producer();
   }
 
@@ -322,7 +322,7 @@ export default {
     }
 
     if (url.pathname === '/api/overview' && request.method === 'GET') {
-      return withEdgeCache(request, ctx, 300, async () => {
+      return withEdgeCache(request, ctx, 600, async () => {
         const daysParam = Number(url.searchParams.get('days') || '30');
         const days = [1, 7, 30].includes(daysParam) ? daysParam : 30;
         const sinceModifier = `-${days} days`;
@@ -345,7 +345,7 @@ export default {
                     SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
                     ROUND(AVG(latency_ms)) AS avg_latency_ms
              FROM check_logs
-             WHERE checked_at >= datetime('now', ?1)
+             WHERE checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
              GROUP BY day
              ORDER BY day ASC`
           )
@@ -360,7 +360,7 @@ export default {
                     MAX(l.latency_ms) AS peak_latency_ms
              FROM projects p
              LEFT JOIN check_logs l
-               ON l.project_id = p.id AND l.checked_at >= datetime('now', ?1)
+               ON l.project_id = p.id AND l.checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
              GROUP BY p.id, p.name, p.url, p.category, p.is_alive, p.status_code, p.latency_ms
              ORDER BY p.name ASC`
           )
@@ -369,7 +369,7 @@ export default {
           env.DB.prepare(
             `SELECT status_code, error_message
              FROM check_logs
-             WHERE is_alive = 0 AND checked_at >= datetime('now', ?1)`
+             WHERE is_alive = 0 AND checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)`
           )
             .bind(sinceModifier)
             .all<{ status_code: number | null; error_message: string | null }>(),
@@ -433,7 +433,7 @@ export default {
     }
 
     if (url.pathname === '/api/incidents' && request.method === 'GET') {
-      return withEdgeCache(request, ctx, 300, async () => {
+      return withEdgeCache(request, ctx, 600, async () => {
         const pageParam = Number(url.searchParams.get('page') || '1');
         const page = Number.isFinite(pageParam) && pageParam >= 1 ? Math.floor(pageParam) : 1;
         const pageSize = 50;
@@ -484,7 +484,7 @@ export default {
     }
 
     if (url.pathname === '/api/history' && request.method === 'GET') {
-      return withEdgeCache(request, ctx, 300, async () => {
+      return withEdgeCache(request, ctx, 600, async () => {
         const projectIdParam = url.searchParams.get('projectId');
         const projectId = projectIdParam ? Number(projectIdParam) : null;
 
@@ -517,7 +517,8 @@ export default {
                       SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
                       ROUND(AVG(l.latency_ms)) AS avg_latency_ms
                FROM projects p
-               LEFT JOIN check_logs l ON l.project_id = p.id
+               LEFT JOIN check_logs l
+                 ON l.project_id = p.id AND l.checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 days')
                GROUP BY p.id, p.name, p.url, p.category
                ORDER BY p.name ASC`
             ).all(),
@@ -528,7 +529,7 @@ export default {
                       SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
                       ROUND(AVG(latency_ms)) AS avg_latency_ms
                FROM check_logs
-               WHERE checked_at >= datetime('now', '-30 days')
+               WHERE checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-14 days')
                GROUP BY day
                ORDER BY day DESC`
             ).all(),
@@ -585,10 +586,11 @@ export default {
       (async () => {
         // Sync project list once per hour (minutes 0-4) to avoid unnecessary D1 writes
         const minute = new Date(controller.scheduledTime).getUTCMinutes();
-        if (minute < 5) {
+        const isHourlyTick = minute < 5;
+        if (isHourlyTick) {
           await syncProjects(env.DB);
         }
-        await runCheckBatch(env.DB, MAX_BATCH_SIZE, fetch, true);
+        await runCheckBatch(env.DB, MAX_BATCH_SIZE, fetch, true, isHourlyTick);
       })()
     );
   },

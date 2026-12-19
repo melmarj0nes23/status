@@ -20,8 +20,8 @@ export interface ProjectRow {
 
 // Keep each cron run safely below Cloudflare Workers Free Tier's 50 subrequest limit.
 export const MAX_BATCH_SIZE = 20;
-// Self-imposed daily check cap (~48k D1 rows_written including updates & indexes, <50% of 100k limit)
-export const DAILY_CHECK_CAP = 12000;
+// Self-imposed daily check cap (~60k D1 rows_written including updates & indexes, safely under 100k free limit)
+export const DAILY_CHECK_CAP = 6000;
 
 function detectBotProtection(response: Response): string | null {
   const vercelMitigated = response.headers.get('x-vercel-mitigated');
@@ -111,11 +111,12 @@ export async function runCheckBatch(
   db: D1Database,
   batchSize = MAX_BATCH_SIZE,
   fetchImpl: typeof fetch = fetch,
-  respectIntervals = true
+  respectIntervals = true,
+  runPrune = false
 ): Promise<{ checked: number; alive: number; dead: number }> {
   if (respectIntervals) {
     const todayRow = await db
-      .prepare(`SELECT COUNT(*) AS count FROM check_logs WHERE checked_at >= date('now')`)
+      .prepare(`SELECT count FROM daily_check_counts WHERE day = date('now')`)
       .first<{ count: number }>();
     if ((todayRow?.count ?? 0) >= DAILY_CHECK_CAP) {
       return { checked: 0, alive: 0, dead: 0 };
@@ -124,9 +125,9 @@ export async function runCheckBatch(
 
   const whereClause = respectIntervals
     ? `WHERE last_checked_at IS NULL
-         OR (category = 'Public API' AND datetime(last_checked_at) <= datetime('now', '-15 minutes'))
-         OR (category = 'BetterLGU' AND datetime(last_checked_at) <= datetime('now', '-20 minutes'))
-         OR (category NOT IN ('Public API', 'BetterLGU') AND datetime(last_checked_at) <= datetime('now', '-10 minutes'))`
+         OR (category = 'Public API' AND last_checked_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-15 minutes'))
+         OR (category = 'BetterLGU' AND last_checked_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'))
+         OR (category NOT IN ('Public API', 'BetterLGU') AND last_checked_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes'))`
     : '';
 
   const { results } = await db
@@ -203,12 +204,29 @@ export async function runCheckBatch(
     );
   }
 
-  // Prune healthy logs older than 14 days while preserving downtime incidents
+  // Track daily check count in O(1) without scanning check_logs
   statements.push(
-    db.prepare(
-      `DELETE FROM check_logs WHERE is_alive = 1 AND datetime(checked_at) < datetime('now', '-14 days')`
-    )
+    db
+      .prepare(
+        `INSERT INTO daily_check_counts (day, count) VALUES (date('now'), ?1)
+         ON CONFLICT(day) DO UPDATE SET count = count + ?1`
+      )
+      .bind(checks.length)
   );
+
+  // Prune healthy logs older than 3 days (and dead logs older than 30 days) once per hour
+  if (runPrune) {
+    statements.push(
+      db.prepare(
+        `DELETE FROM check_logs WHERE is_alive = 1 AND checked_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 days')`
+      )
+    );
+    statements.push(
+      db.prepare(
+        `DELETE FROM check_logs WHERE is_alive = 0 AND checked_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')`
+      )
+    );
+  }
 
   await db.batch(statements);
 
