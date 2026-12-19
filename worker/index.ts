@@ -55,7 +55,6 @@ async function purgeApiCache(origin: string, ctx: ExecutionContext): Promise<voi
   if (!cache) return;
   const targets = [
     `${origin}/api/status`,
-    `${origin}/api/history`,
     `${origin}/api/overview?days=1`,
     `${origin}/api/overview?days=7`,
     `${origin}/api/overview?days=30`,
@@ -479,66 +478,6 @@ export default {
             total,
             totalPages,
           },
-        });
-      });
-    }
-
-    if (url.pathname === '/api/history' && request.method === 'GET') {
-      return withEdgeCache(request, ctx, 600, async () => {
-        const projectIdParam = url.searchParams.get('projectId');
-        const projectId = projectIdParam ? Number(projectIdParam) : null;
-
-        const logsQuery = projectId
-          ? env.DB.prepare(
-              `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
-                      l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
-               FROM check_logs l
-               JOIN projects p ON p.id = l.project_id
-               WHERE l.project_id = ?1
-               ORDER BY l.checked_at DESC, l.id DESC
-               LIMIT 100`
-            ).bind(projectId)
-          : env.DB.prepare(
-              `SELECT l.id, l.project_id, p.name AS project_name, p.url AS project_url,
-                      l.is_alive, l.status_code, l.latency_ms, l.error_message, l.checked_at
-               FROM check_logs l
-               JOIN projects p ON p.id = l.project_id
-               ORDER BY l.checked_at DESC, l.id DESC
-               LIMIT 100`
-            );
-
-        const [{ results: logs }, { results: projectStats }, { results: dailyHistory }] =
-          await Promise.all([
-            logsQuery.all(),
-            env.DB.prepare(
-              `SELECT p.id, p.name, p.url, p.category,
-                      COUNT(l.id) AS total_checks,
-                      SUM(CASE WHEN l.is_alive = 1 THEN 1 ELSE 0 END) AS alive_checks,
-                      SUM(CASE WHEN l.is_alive = 0 THEN 1 ELSE 0 END) AS dead_checks,
-                      ROUND(AVG(l.latency_ms)) AS avg_latency_ms
-               FROM projects p
-               LEFT JOIN check_logs l
-                 ON l.project_id = p.id AND l.checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 days')
-               GROUP BY p.id, p.name, p.url, p.category
-               ORDER BY p.name ASC`
-            ).all(),
-            env.DB.prepare(
-              `SELECT substr(checked_at, 1, 10) AS day,
-                      COUNT(*) AS total,
-                      SUM(CASE WHEN is_alive = 1 THEN 1 ELSE 0 END) AS alive,
-                      SUM(CASE WHEN is_alive = 0 THEN 1 ELSE 0 END) AS dead,
-                      ROUND(AVG(latency_ms)) AS avg_latency_ms
-               FROM check_logs
-               WHERE checked_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-14 days')
-               GROUP BY day
-               ORDER BY day DESC`
-            ).all(),
-          ]);
-
-        return jsonResponse({
-          logs: logs ?? [],
-          projectStats: projectStats ?? [],
-          dailyHistory: dailyHistory ?? [],
         });
       });
     }

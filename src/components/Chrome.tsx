@@ -9,7 +9,6 @@ export type RoutePath =
   | '/apis'
   | '/betterlgu'
   | '/incidents'
-  | '/history'
   | '/architecture'
   | '/admin';
 
@@ -19,7 +18,6 @@ const NAV_ITEMS: { path: RoutePath; label: string }[] = [
   { path: '/apis', label: 'APIs' },
   { path: '/betterlgu', label: 'BetterLGU' },
   { path: '/incidents', label: 'Incidents' },
-  { path: '/history', label: 'Historical Data' },
   { path: '/architecture', label: 'Schedule & Architecture' },
 ];
 

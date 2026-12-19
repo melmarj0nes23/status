@@ -4,8 +4,11 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
+  Gauge,
   HelpCircle,
+  Layers,
   ServerCrash,
+  Zap,
 } from 'lucide-react';
 import { type RoutePath } from '../components/Chrome';
 import { Container, Eyebrow, Flag, SectionHeader } from '../components/ui';
@@ -81,157 +84,316 @@ function HelpTip({ text }: { text: string }) {
   );
 }
 
+function FleetRadialGauge({
+  alive,
+  dead,
+  pending,
+}: {
+  alive: number;
+  dead: number;
+  pending: number;
+}) {
+  const total = Math.max(1, alive + dead + pending);
+  const checked = alive + dead;
+  const pct = checked > 0 ? Math.round((alive / checked) * 1000) / 10 : 0;
+
+  const r = 56;
+  const circ = 2 * Math.PI * r;
+  const aliveLen = (alive / total) * circ;
+  const deadLen = (dead / total) * circ;
+  const pendingLen = Math.max(0, circ - aliveLen - deadLen);
+
+  return (
+    <div className="relative flex items-center justify-center w-40 h-40 shrink-0 mx-auto sm:mx-0">
+      <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90" role="img" aria-label={`Fleet availability ${pct}%`}>
+        <circle cx="70" cy="70" r={r} fill="none" stroke="#e2e8f0" strokeWidth="14" />
+        {alive > 0 && (
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="#15803d"
+            strokeWidth="14"
+            strokeDasharray={`${aliveLen} ${circ - aliveLen}`}
+            strokeDashoffset={0}
+          />
+        )}
+        {dead > 0 && (
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="#dc2626"
+            strokeWidth="14"
+            strokeDasharray={`${deadLen} ${circ - deadLen}`}
+            strokeDashoffset={-aliveLen}
+          />
+        )}
+        {pending > 0 && (
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth="14"
+            strokeDasharray={`${pendingLen} ${circ - pendingLen}`}
+            strokeDashoffset={-(aliveLen + deadLen)}
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="font-mono-ed text-2xl font-bold text-ed-ink">
+          {checked > 0 ? `${pct}%` : '—'}
+        </span>
+        <span className="font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-4">
+          Online
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function OutcomesBarChart({ trends }: { trends: DailyTrend[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const width = 560;
-  const height = 210;
-  const padL = 36;
-  const padR = 12;
-  const padT = 14;
-  const padB = 28;
+  const height = 220;
+  const padL = 38;
+  const padR = 14;
+  const padT = 18;
+  const padB = 30;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
   const maxTotal = Math.max(1, ...trends.map((t) => t.total));
-  const barGap = 4;
-  const barW = trends.length > 0 ? Math.max(6, (plotW - barGap * (trends.length - 1)) / trends.length) : 16;
+  const barGap = 5;
+  const barW = trends.length > 0 ? Math.max(8, (plotW - barGap * (trends.length - 1)) / trends.length) : 18;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label="Check outcomes over time">
-      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-        const y = padT + plotH * (1 - ratio);
-        const val = Math.round(maxTotal * ratio);
-        return (
-          <g key={ratio}>
-            <line
-              x1={padL}
-              y1={y}
-              x2={width - padR}
-              y2={y}
-              stroke="#dbe3ef"
-              strokeDasharray="3 3"
-            />
-            <text
-              x={padL - 6}
-              y={y + 3}
-              textAnchor="end"
-              className="fill-ed-ink-3 font-mono-ed text-[10px]"
-            >
-              {val}
-            </text>
-          </g>
-        );
-      })}
-
-      {trends.map((t, idx) => {
-        const x = padL + idx * (barW + barGap);
-        const totalH = (t.total / maxTotal) * plotH;
-        const aliveH = (t.alive / maxTotal) * plotH;
-        const deadH = Math.max(0, totalH - aliveH);
-        const aliveY = padT + plotH - aliveH;
-        const deadY = aliveY - deadH;
-
-        return (
-          <g key={t.day}>
-            <rect x={x} y={aliveY} width={barW} height={aliveH} fill="#006939">
-              <title>{`${t.day}: ${t.alive} alive, ${t.dead} dead`}</title>
-            </rect>
-            {deadH > 0 && (
-              <rect x={x} y={deadY} width={barW} height={deadH} fill="#c8102e">
-                <title>{`${t.day}: ${t.dead} failed`}</title>
-              </rect>
-            )}
-            {(idx === 0 || idx === trends.length - 1 || idx === Math.floor(trends.length / 2)) && (
-              <text
-                x={x + barW / 2}
-                y={height - 6}
-                textAnchor="middle"
-                className="fill-ed-ink-3 font-mono-ed text-[10px]"
-              >
-                {t.day.slice(5)}
+    <div className="relative">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label="Check outcomes over time">
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padT + plotH * (1 - ratio);
+          const val = Math.round(maxTotal * ratio);
+          return (
+            <g key={ratio}>
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+              <text x={padL - 6} y={y + 3} textAnchor="end" className="fill-ed-ink-4 font-mono-ed text-[10px]">
+                {val}
               </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
+            </g>
+          );
+        })}
+
+        {trends.map((t, idx) => {
+          const x = padL + idx * (barW + barGap);
+          const aliveH = (t.alive / maxTotal) * plotH;
+          const deadH = (t.dead / maxTotal) * plotH;
+          const aliveY = padT + plotH - aliveH;
+          const deadY = aliveY - deadH;
+          const isHovered = hoverIdx === idx;
+          const labelStep = Math.max(1, Math.ceil(trends.length / 7));
+
+          return (
+            <g
+              key={t.day}
+              onMouseEnter={() => setHoverIdx(idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+              className="cursor-pointer"
+            >
+              {isHovered && (
+                <rect x={x - 2} y={padT} width={barW + 4} height={plotH} fill="#0A44BD" fillOpacity={0.07} rx={2} />
+              )}
+              {aliveH > 0 && (
+                <rect x={x} y={aliveY} width={barW} height={aliveH} fill="#15803d" rx={2} opacity={isHovered ? 1 : 0.88} />
+              )}
+              {deadH > 0 && (
+                <rect x={x} y={deadY} width={barW} height={deadH} fill="#dc2626" rx={2} />
+              )}
+              {idx % labelStep === 0 && (
+                <text x={x + barW / 2} y={height - 10} textAnchor="middle" className="fill-ed-ink-4 font-mono-ed text-[9px]">
+                  {t.day.slice(5)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      {hoverIdx !== null && trends[hoverIdx] && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-ed-rule bg-ed-surface-2 px-3 py-1.5 font-mono-ed text-xs">
+          <span className="font-bold text-ed-ink">{trends[hoverIdx].day}</span>
+          <span className="text-emerald-700">Alive: {trends[hoverIdx].alive}</span>
+          <span className="text-red-700">Dead: {trends[hoverIdx].dead}</span>
+          <span className="text-ed-ink-3">Total: {trends[hoverIdx].total}</span>
+        </div>
+      )}
+    </div>
   );
 }
 
 function LatencyAreaChart({ trends }: { trends: DailyTrend[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const points = trends.filter((t) => typeof t.avg_latency_ms === 'number');
   const width = 560;
-  const height = 210;
+  const height = 220;
   const padL = 44;
-  const padR = 12;
-  const padT = 14;
-  const padB = 28;
+  const padR = 14;
+  const padT = 18;
+  const padB = 30;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const valid = trends.map((t) => ({ day: t.day, ms: t.avg_latency_ms ?? 0 }));
-  const maxMs = Math.max(200, ...valid.map((v) => v.ms));
+  const maxMs = Math.max(200, ...points.map((p) => p.avg_latency_ms ?? 0));
 
-  const points = valid.map((v, i) => {
-    const x = valid.length <= 1 ? padL + plotW / 2 : padL + (i / (valid.length - 1)) * plotW;
-    const y = padT + plotH * (1 - v.ms / maxMs);
-    return { x, y, ...v };
+  const coords = points.map((p, idx) => {
+    const x = points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+    const y = padT + plotH * (1 - (p.avg_latency_ms ?? 0) / maxMs);
+    return { x, y, ...p };
   });
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
+  const linePath = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ');
   const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${padT + plotH} L ${points[0].x.toFixed(1)} ${padT + plotH} Z`
+    coords.length > 0
+      ? `${linePath} L ${coords[coords.length - 1].x} ${padT + plotH} L ${coords[0].x} ${padT + plotH} Z`
       : '';
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label="Network response time trend">
-      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-        const y = padT + plotH * (1 - ratio);
-        const val = Math.round(maxMs * ratio);
-        return (
-          <g key={ratio}>
-            <line
-              x1={padL}
-              y1={y}
-              x2={width - padR}
-              y2={y}
-              stroke="#dbe3ef"
-              strokeDasharray="3 3"
-            />
-            <text
-              x={padL - 6}
-              y={y + 3}
-              textAnchor="end"
-              className="fill-ed-ink-3 font-mono-ed text-[10px]"
-            >
-              {val}ms
-            </text>
-          </g>
-        );
-      })}
+    <div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label="Average latency trend">
+        <defs>
+          <linearGradient id="latencyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0A44BD" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#0A44BD" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
 
-      {areaPath && <path d={areaPath} fill="#0b4fd9" fillOpacity="0.12" />}
-      {linePath && <path d={linePath} fill="none" stroke="#0b4fd9" strokeWidth="2.2" />}
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padT + plotH * (1 - ratio);
+          const val = Math.round(maxMs * ratio);
+          return (
+            <g key={ratio}>
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+              <text x={padL - 6} y={y + 3} textAnchor="end" className="fill-ed-ink-4 font-mono-ed text-[10px]">
+                {val}ms
+              </text>
+            </g>
+          );
+        })}
 
-      {points.map((p, idx) => (
-        <g key={p.day}>
-          <circle cx={p.x} cy={p.y} r="3" fill="#0b4fd9">
-            <title>{`${p.day}: ${p.ms} ms avg`}</title>
-          </circle>
-          {(idx === 0 || idx === points.length - 1 || idx === Math.floor(points.length / 2)) && (
-            <text
-              x={p.x}
-              y={height - 6}
-              textAnchor="middle"
-              className="fill-ed-ink-3 font-mono-ed text-[10px]"
+        {areaPath && <path d={areaPath} fill="url(#latencyGrad)" />}
+        {linePath && <path d={linePath} fill="none" stroke="#0A44BD" strokeWidth="2.5" strokeLinejoin="round" />}
+
+        {coords.map((c, idx) => {
+          const labelStep = Math.max(1, Math.ceil(coords.length / 7));
+          const isHovered = hoverIdx === idx;
+          return (
+            <g
+              key={c.day}
+              onMouseEnter={() => setHoverIdx(idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+              className="cursor-pointer"
             >
-              {p.day.slice(5)}
-            </text>
-          )}
-        </g>
-      ))}
-    </svg>
+              <circle cx={c.x} cy={c.y} r={isHovered ? 6 : 3.5} fill="#0A44BD" stroke="#fff" strokeWidth="1.5" />
+              {idx % labelStep === 0 && (
+                <text x={c.x} y={height - 10} textAnchor="middle" className="fill-ed-ink-4 font-mono-ed text-[9px]">
+                  {c.day.slice(5)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      {hoverIdx !== null && coords[hoverIdx] && (
+        <div className="mt-2 flex items-center justify-between border border-ed-rule bg-ed-surface-2 px-3 py-1.5 font-mono-ed text-xs">
+          <span className="font-bold text-ed-ink">{coords[hoverIdx].day}</span>
+          <span className="text-ed-navy font-semibold">Avg Latency: {coords[hoverIdx].avg_latency_ms}ms</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CAUSE_COLORS: Record<string, string> = {
+  botProtection: '#d97706',
+  timeout: '#dc2626',
+  http5xx: '#991b1b',
+  http4xx: '#0A44BD',
+  network: '#64748b',
+};
+
+function IncidentDonut({ causes }: { causes: IncidentCause[] }) {
+  const total = causes.reduce((s, c) => s + c.count, 0);
+  const r = 44;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  return (
+    <div className="flex flex-col sm:flex-row items-center gap-6">
+      <div className="relative w-32 h-32 shrink-0">
+        <svg viewBox="0 0 116 116" className="w-full h-full -rotate-90" role="img" aria-label="Incident causes breakdown">
+          <circle cx="58" cy="58" r={r} fill="none" stroke="#e2e8f0" strokeWidth="14" />
+          {total > 0 &&
+            causes.map((c) => {
+              if (c.count === 0) return null;
+              const len = (c.count / total) * circ;
+              const currentOffset = offset;
+              offset += len;
+              return (
+                <circle
+                  key={c.key}
+                  cx="58"
+                  cy="58"
+                  r={r}
+                  fill="none"
+                  stroke={CAUSE_COLORS[c.key] ?? '#64748b'}
+                  strokeWidth="14"
+                  strokeDasharray={`${len} ${circ - len}`}
+                  strokeDashoffset={-currentOffset}
+                />
+              );
+            })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="font-mono-ed text-xl font-bold text-ed-ink">{total}</span>
+          <span className="font-mono-ed text-[9px] uppercase tracking-[0.12em] text-ed-ink-4">Failures</span>
+        </div>
+      </div>
+
+      <div className="flex-1 w-full space-y-2.5">
+        {causes.map((c) => {
+          const pct = total > 0 ? Math.round((c.count / total) * 100) : 0;
+          return (
+            <div key={c.key}>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <span className="flex items-center gap-2 font-medium text-ed-ink">
+                  <span
+                    className="inline-block w-2.5 h-2.5 rounded-full"
+                    style={{ background: CAUSE_COLORS[c.key] ?? '#64748b' }}
+                  />
+                  {c.label}
+                </span>
+                <span className="font-mono-ed font-semibold text-ed-ink">
+                  {c.count} <span className="text-ed-ink-4">({pct}%)</span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-ed-surface-2 overflow-hidden rounded-full">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${pct}%`,
+                    background: CAUSE_COLORS[c.key] ?? '#64748b',
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -239,670 +401,416 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
   const [days, setDays] = useState<1 | 7 | 30>(7);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [spotlightMode, setSpotlightMode] = useState<
-    'worst' | 'best' | 'slowest' | 'most_checked'
-  >('worst');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        setLoading(true);
-        const res = await fetch(`/api/overview?days=${days}`);
-        if (!res.ok) return;
-        const payload = (await res.json()) as OverviewResponse;
-        if (!cancelled) setData(payload);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    fetch(`/api/overview?days=${days}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return (await res.json()) as OverviewResponse;
+      })
+      .then((json) => {
+        if (active) setData(json);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load overview');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, [days]);
 
   const metrics = useMemo(() => {
-    const stats = data?.projectStats ?? [];
-    const totalChecks = stats.reduce((s, p) => s + (p.total_checks || 0), 0);
-    const totalAliveChecks = stats.reduce((s, p) => s + (p.alive_checks || 0), 0);
-    const totalDeadChecks = stats.reduce((s, p) => s + (p.dead_checks || 0), 0);
+    if (!data) return null;
+    const projects = data.projects;
+    const total = projects.length;
+    const alive = projects.filter((p) => p.is_alive === 1).length;
+    const dead = projects.filter((p) => p.is_alive === 0).length;
+    const pending = projects.filter((p) => p.is_alive === null).length;
 
-    const availabilityPct =
-      totalChecks > 0 ? ((totalAliveChecks / totalChecks) * 100).toFixed(2) : null;
-    const downPct = totalChecks > 0 ? ((totalDeadChecks / totalChecks) * 100).toFixed(2) : null;
+    const liveLatencies = projects
+      .filter((p) => p.is_alive === 1 && typeof p.latency_ms === 'number')
+      .map((p) => p.latency_ms as number)
+      .sort((a, b) => a - b);
 
-    const latencies = stats
-      .map((p) => p.avg_latency_ms ?? p.latency_ms)
-      .filter((v): v is number => typeof v === 'number' && v >= 0);
-    const avgLatencyMs =
-      latencies.length > 0
-        ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+    const avgLatency =
+      liveLatencies.length > 0
+        ? Math.round(liveLatencies.reduce((a, b) => a + b, 0) / liveLatencies.length)
         : null;
 
-    const peaks = stats
-      .map((p) => p.peak_latency_ms ?? p.latency_ms)
-      .filter((v): v is number => typeof v === 'number' && v >= 0);
-    const peakLatencyMs = peaks.length > 0 ? Math.max(...peaks) : null;
+    // Latency distribution buckets
+    const buckets = [
+      { label: '< 200ms (Fast)', count: 0, color: '#15803d' },
+      { label: '200–500ms (Good)', count: 0, color: '#0A44BD' },
+      { label: '500–1000ms (Moderate)', count: 0, color: '#d97706' },
+      { label: '> 1000ms (Slow)', count: 0, color: '#b45309' },
+      { label: 'Offline / Timeout', count: dead, color: '#dc2626' },
+    ];
+    for (const ms of liveLatencies) {
+      if (ms < 200) buckets[0].count += 1;
+      else if (ms < 500) buckets[1].count += 1;
+      else if (ms < 1000) buckets[2].count += 1;
+      else buckets[3].count += 1;
+    }
 
-    const currentlyDown = stats.filter((p) => p.is_alive === 0).length;
-
-    // Category aggregation
-    const catMap = new Map<
-      string,
-      {
-        name: string;
-        portals: number;
-        aliveNow: number;
-        downNow: number;
-        totalChecks: number;
-        aliveChecks: number;
-        deadChecks: number;
-        latencies: number[];
-      }
-    >();
-
-    for (const p of stats) {
-      const cat = p.category || 'Civic Tech';
-      const row = catMap.get(cat) ?? {
-        name: cat,
-        portals: 0,
-        aliveNow: 0,
-        downNow: 0,
-        totalChecks: 0,
-        aliveChecks: 0,
-        deadChecks: 0,
+    // Category health matrix
+    const catMap = new Map<string, { category: string; total: number; alive: number; dead: number; pending: number; latencies: number[] }>();
+    for (const p of projects) {
+      const entry = catMap.get(p.category) ?? {
+        category: p.category,
+        total: 0,
+        alive: 0,
+        dead: 0,
+        pending: 0,
         latencies: [],
       };
-      row.portals += 1;
-      if (p.is_alive === 1) row.aliveNow += 1;
-      if (p.is_alive === 0) row.downNow += 1;
-      row.totalChecks += p.total_checks || 0;
-      row.aliveChecks += p.alive_checks || 0;
-      row.deadChecks += p.dead_checks || 0;
-      const lat = p.avg_latency_ms ?? p.latency_ms;
-      if (typeof lat === 'number') row.latencies.push(lat);
-      catMap.set(cat, row);
+      entry.total += 1;
+      if (p.is_alive === 1) {
+        entry.alive += 1;
+        if (typeof p.latency_ms === 'number') entry.latencies.push(p.latency_ms);
+      } else if (p.is_alive === 0) {
+        entry.dead += 1;
+      } else {
+        entry.pending += 1;
+      }
+      catMap.set(p.category, entry);
     }
 
-    const categories = Array.from(catMap.values())
-      .map((c) => {
-        const avail =
-          c.totalChecks > 0
-            ? (c.aliveChecks / c.totalChecks) * 100
-            : c.portals > 0
-              ? (c.aliveNow / c.portals) * 100
-              : 100;
-        const avgMs =
-          c.latencies.length > 0
-            ? Math.round(c.latencies.reduce((a, b) => a + b, 0) / c.latencies.length)
-            : null;
-        return {
-          ...c,
-          availPct: avail,
-          downPct: Math.max(0, 100 - avail),
-          avgMs,
-        };
-      })
-      .sort((a, b) => a.availPct - b.availPct || b.portals - a.portals);
+    const categories = Array.from(catMap.values()).sort((a, b) => b.total - a.total);
+    const offlineProjects = projects.filter((p) => p.is_alive === 0);
 
-    const worstCategory = categories[0] ?? null;
-
-    // Spotlights (filtered by selectedCategory if set)
-    const scopedStats = selectedCategory
-      ? stats.filter((p) => p.category === selectedCategory)
-      : stats;
-
-    const withAvail = scopedStats.map((p) => {
-      const avail =
-        p.total_checks > 0
-          ? ((p.alive_checks || 0) / p.total_checks) * 100
-          : p.is_alive === 1
-            ? 100
-            : 0;
-      return { ...p, availPct: avail, effectiveMs: p.avg_latency_ms ?? p.latency_ms ?? 0 };
-    });
-
-    let spotlightList = [...withAvail];
-    if (spotlightMode === 'worst') {
-      spotlightList.sort((a, b) => a.availPct - b.availPct || b.effectiveMs - a.effectiveMs);
-    } else if (spotlightMode === 'best') {
-      spotlightList.sort((a, b) => b.availPct - a.availPct || a.effectiveMs - b.effectiveMs);
-    } else if (spotlightMode === 'slowest') {
-      spotlightList.sort((a, b) => b.effectiveMs - a.effectiveMs);
-    } else {
-      spotlightList.sort((a, b) => b.total_checks - a.total_checks);
-    }
-
-    const totalIncidents = (data?.incidentCauses ?? []).reduce((s, c) => s + c.count, 0);
+    const liveSorted = [...projects]
+      .filter((p) => p.is_alive === 1 && typeof p.latency_ms === 'number')
+      .sort((a, b) => (a.latency_ms ?? 0) - (b.latency_ms ?? 0));
+    const fastest = liveSorted.slice(0, 5);
+    const slowest = [...liveSorted].reverse().slice(0, 5);
 
     return {
-      portalsCount: stats.length,
-      availabilityPct,
-      downPct,
-      avgLatencyMs,
-      peakLatencyMs,
-      totalChecks,
-      totalDeadChecks,
-      currentlyDown,
+      total,
+      alive,
+      dead,
+      pending,
+      avgLatency,
+      buckets,
       categories,
-      worstCategory,
-      spotlights: spotlightList.slice(0, 10),
-      totalIncidents,
+      offlineProjects,
+      fastest,
+      slowest,
     };
-  }, [data, selectedCategory, spotlightMode]);
+  }, [data]);
 
   return (
-    <>
-      {/* Hero Banner (Flat ed-navy-2, time-window controls) */}
-      <section className="bg-ed-navy-2 text-white py-8 max-md:py-5">
-        <Container>
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <div>
-              <Eyebrow tone="onDark">Data Aggregation &amp; Insights</Eyebrow>
-              <h1 className="mt-2 font-serif-ed font-bold text-[clamp(24px,3vw,36px)] leading-tight tracking-[-0.02em] max-md:text-[22px]">
-                Performance &amp; Reliability Dashboard
-              </h1>
-              <p className="mt-2 max-w-2xl font-sans-ed text-[15px] leading-relaxed text-white/85 max-md:text-sm">
-                Category comparisons, best &amp; worst performing BetterGov.ph portals and APIs, and
-                latency trends across the selected reporting window.
-              </p>
-            </div>
-
-            <div
-              className="flex items-stretch bg-white/10 p-1"
-              role="group"
-              aria-label="Reporting window"
-            >
-              {([
-                { value: 1, label: '24 Hours' },
-                { value: 7, label: '7 Days' },
-                { value: 30, label: '30 Days' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setDays(opt.value)}
-                  className={cn(
-                    'px-3.5 py-2 font-mono-ed text-[11px] uppercase tracking-[0.1em] cursor-pointer transition-colors',
-                    days === opt.value
-                      ? 'bg-white text-ed-navy font-semibold'
-                      : 'text-white/85 hover:bg-white/15'
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+    <section className="py-8 md:py-10">
+      <Container>
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-ed-ink pb-5 mb-6">
+          <div>
+            <Eyebrow>BetterGov.ph Ecosystem Telemetry</Eyebrow>
+            <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold tracking-tight text-ed-ink">
+              Live Fleet Status Overview
+            </h1>
           </div>
-        </Container>
-      </section>
 
-      <Container className="mt-8 space-y-12 max-md:space-y-8">
-        {/* 1. 4-Column KPI Summary Cards */}
-        <section aria-label="Key performance indicators">
-          <div className="grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-sm:grid-cols-1">
-            {/* Card 1: Network Availability */}
-            <article className="flex flex-col justify-between border border-ed-rule bg-white p-5">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
-                    Network Availability
-                    <HelpTip text="Percentage of all checks that returned HTTP 200-399 across the selected window." />
-                  </span>
-                  <Activity size={16} className="text-ed-navy" aria-hidden="true" />
-                </div>
-                <div className="mt-3 font-mono-ed text-3xl font-bold tabular-nums text-ed-ink">
-                  {metrics.availabilityPct != null ? `${metrics.availabilityPct}%` : '—'}
-                </div>
-                <p className="mt-1 font-sans-ed text-xs text-ed-ink-3">
-                  Across {metrics.portalsCount} monitored portals &amp; APIs
-                </p>
-              </div>
-              <div className="mt-4 border-t border-ed-rule pt-2.5 font-mono-ed text-[11px] tabular-nums text-ed-ink-3">
-                Checks: {metrics.totalChecks} ·{' '}
-                <span className={metrics.totalDeadChecks > 0 ? 'text-ed-red font-medium' : ''}>
-                  Down: {metrics.downPct != null ? `${metrics.downPct}%` : '0.00%'}
-                </span>
-              </div>
-            </article>
-
-            {/* Card 2: Weighted Avg Latency */}
-            <article className="flex flex-col justify-between border border-ed-rule bg-white p-5">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
-                    Avg Response Time
-                    <HelpTip text="Mean HTTP response latency across all monitored endpoints." />
-                  </span>
-                  <Clock size={16} className="text-ed-navy" aria-hidden="true" />
-                </div>
-                <div className="mt-3 font-mono-ed text-3xl font-bold tabular-nums text-ed-ink">
-                  {metrics.avgLatencyMs != null ? `${metrics.avgLatencyMs} ms` : '—'}
-                </div>
-                <p className="mt-1 font-sans-ed text-xs text-ed-ink-3">
-                  {days === 1 ? '24h' : `${days}d`} reporting window
-                </p>
-              </div>
-              <div className="mt-4 border-t border-ed-rule pt-2.5 font-mono-ed text-[11px] tabular-nums text-ed-ink-3">
-                Peak recorded:{' '}
-                {metrics.peakLatencyMs != null ? `${metrics.peakLatencyMs.toLocaleString()} ms` : '—'}
-              </div>
-            </article>
-
-            {/* Card 3: Failed Checks & Outages */}
-            <article className="flex flex-col justify-between border border-ed-rule bg-white p-5">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em] text-ed-ink-3">
-                    Failed Checks
-                    <HelpTip text="Total failed HTTP checks or timeouts recorded in D1 during this window." />
-                  </span>
-                  <ServerCrash size={16} className="text-ed-ink-3" aria-hidden="true" />
-                </div>
-                <div className="mt-3 font-mono-ed text-3xl font-bold tabular-nums text-ed-ink">
-                  {metrics.totalDeadChecks}
-                </div>
-                <p className="mt-1 font-sans-ed text-xs text-ed-ink-3">
-                  {metrics.currentlyDown} currently unreachable
-                </p>
-              </div>
-              <div className="mt-4 border-t border-ed-rule pt-2.5 font-mono-ed text-[11px] text-ed-ink-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/history')}
-                  className="inline-flex items-center gap-1 text-ed-navy hover:text-ed-red cursor-pointer"
-                >
-                  <span>Inspect check logs</span>
-                  <ArrowRight size={12} aria-hidden="true" />
-                </button>
-              </div>
-            </article>
-
-            {/* Card 4: Worst Category (Exception Highlight Card) */}
-            <article
-              className={cn(
-                'flex flex-col justify-between border p-5',
-                metrics.worstCategory && metrics.worstCategory.availPct < 99.5
-                  ? 'border-ed-red bg-ed-red/5'
-                  : 'border-ed-rule bg-white'
-              )}
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'font-mono-ed text-[11px] font-medium uppercase tracking-[0.14em]',
-                      metrics.worstCategory && metrics.worstCategory.availPct < 99.5
-                        ? 'text-ed-red-ink'
-                        : 'text-ed-ink-3'
-                    )}
-                  >
-                    Lowest Availability
-                  </span>
-                  <AlertTriangle
-                    size={16}
-                    className={
-                      metrics.worstCategory && metrics.worstCategory.availPct < 99.5
-                        ? 'text-ed-red'
-                        : 'text-ed-ink-3'
-                    }
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="mt-3 font-serif-ed text-xl font-bold text-ed-ink truncate">
-                  {metrics.worstCategory ? metrics.worstCategory.name : '—'}
-                </div>
-                <p className="mt-1 font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                  {metrics.worstCategory
-                    ? `${metrics.worstCategory.availPct.toFixed(2)}% availability (${metrics.worstCategory.downPct.toFixed(2)}% down)`
-                    : 'No category data'}
-                </p>
-              </div>
-              <div className="mt-4 flex items-center justify-between border-t border-ed-rule pt-2.5 font-mono-ed text-[11px] text-ed-ink-3">
-                <span>{metrics.worstCategory ? `${metrics.worstCategory.portals} portals` : '—'}</span>
-                {metrics.worstCategory && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory(metrics.worstCategory!.name)}
-                    className="inline-flex items-center gap-1 font-semibold text-ed-navy hover:text-ed-red cursor-pointer"
-                  >
-                    <span>Filter</span>
-                    <ArrowRight size={12} aria-hidden="true" />
-                  </button>
+          <div className="inline-flex border border-ed-rule bg-ed-surface-2 p-1" role="group" aria-label="Time range">
+            {([
+              { val: 1, label: '24 Hours' },
+              { val: 7, label: '7 Days' },
+              { val: 30, label: '30 Days' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                onClick={() => setDays(opt.val)}
+                className={cn(
+                  'px-3 py-1.5 font-mono-ed text-xs font-semibold transition-colors cursor-pointer',
+                  days === opt.val ? 'bg-ed-navy text-white' : 'text-ed-ink-3 hover:text-ed-ink'
                 )}
-              </div>
-            </article>
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-        </section>
+        </div>
 
-        {/* 2. Temporal Trends (2-Column SVG Charts) */}
-        <section aria-label="Temporal trends">
-          <div className="grid grid-cols-2 gap-6 max-lg:grid-cols-1">
-            <div className="border border-ed-rule bg-white p-6">
-              <SectionHeader
-                title="Check Outcomes Over Time"
-                meta={
-                  <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                    Daily · {days === 1 ? '24h' : `${days}d`}
-                  </span>
-                }
-              />
-              {loading ? (
-                <div className="py-16 text-center font-mono-ed text-xs text-ed-ink-3">
-                  Loading chart...
-                </div>
-              ) : (data?.dailyTrends.length ?? 0) === 0 ? (
-                <div className="py-16 text-center font-mono-ed text-xs text-ed-ink-3">
-                  No daily check logs yet.
-                </div>
-              ) : (
-                <OutcomesBarChart trends={data!.dailyTrends} />
-              )}
-            </div>
-
-            <div className="border border-ed-rule bg-white p-6">
-              <SectionHeader
-                title="Network Response Time"
-                meta={
-                  <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                    Daily avg (ms)
-                  </span>
-                }
-              />
-              {loading ? (
-                <div className="py-16 text-center font-mono-ed text-xs text-ed-ink-3">
-                  Loading chart...
-                </div>
-              ) : (data?.dailyTrends.length ?? 0) === 0 ? (
-                <div className="py-16 text-center font-mono-ed text-xs text-ed-ink-3">
-                  No daily latency logs yet.
-                </div>
-              ) : (
-                <LatencyAreaChart trends={data!.dailyTrends} />
-              )}
-            </div>
+        {loading && !data && (
+          <div className="border border-ed-rule bg-white p-8 text-center font-mono-ed text-sm text-ed-ink-3">
+            Loading telemetry overview…
           </div>
-        </section>
+        )}
 
-        {/* 3. Category Performance Split (2:3) */}
-        <section aria-label="Category performance">
-          <SectionHeader
-            title="Category Performance"
-            meta={
-              <div className="flex flex-wrap items-center gap-3 font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                <span>{metrics.categories.length} categories · click a row to filter spotlights</span>
-                {selectedCategory && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory(null)}
-                    className="border-b border-ed-navy text-ed-navy hover:border-ed-red hover:text-ed-red cursor-pointer"
-                  >
-                    Clear filter
-                  </button>
-                )}
-              </div>
-            }
-          />
+        {error && (
+          <div className="border border-red-300 bg-red-50 p-4 font-mono-ed text-sm text-red-800">
+            Unable to load overview: {error}
+          </div>
+        )}
 
-          <div className="grid grid-cols-[2fr_3fr] items-stretch gap-6 max-lg:grid-cols-1">
-            {/* Left: Horizontal Availability Bars */}
-            <div className="flex flex-col justify-between border border-ed-rule bg-white p-6">
-              <Eyebrow>Availability by Category (Worst to Best)</Eyebrow>
-              <div className="mt-4 space-y-2.5">
-                {metrics.categories.map((cat) => {
-                  const isSelected = selectedCategory === cat.name;
-                  return (
+        {data && metrics && (
+          <div className="space-y-8">
+            {/* Hero Fleet Health Panel */}
+            <div className="border border-ed-rule bg-white p-5 md:p-6 shadow-xs">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-6">
+                <FleetRadialGauge alive={metrics.alive} dead={metrics.dead} pending={metrics.pending} />
+
+                <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="border border-ed-rule bg-ed-surface-2 p-4">
+                    <div className="flex items-center gap-1.5 font-mono-ed text-[11px] uppercase tracking-[0.1em] text-ed-ink-4">
+                      <Layers size={13} /> Monitored
+                    </div>
+                    <div className="mt-2 font-mono-ed text-2xl font-bold text-ed-ink">{metrics.total}</div>
+                    <div className="mt-1 text-xs text-ed-ink-3">Active endpoints</div>
+                  </div>
+
+                  <div className="border border-emerald-200 bg-emerald-50/50 p-4">
+                    <div className="flex items-center gap-1.5 font-mono-ed text-[11px] uppercase tracking-[0.1em] text-emerald-800">
+                      <Activity size={13} /> Online
+                    </div>
+                    <div className="mt-2 font-mono-ed text-2xl font-bold text-emerald-700">{metrics.alive}</div>
+                    <div className="mt-1 text-xs text-emerald-800/80">HTTP 2xx / 3xx</div>
+                  </div>
+
+                  <div className={cn('border p-4', metrics.dead > 0 ? 'border-red-200 bg-red-50/60' : 'border-ed-rule bg-ed-surface-2')}>
+                    <div className={cn('flex items-center gap-1.5 font-mono-ed text-[11px] uppercase tracking-[0.1em]', metrics.dead > 0 ? 'text-red-800' : 'text-ed-ink-4')}>
+                      <ServerCrash size={13} /> Offline
+                    </div>
+                    <div className={cn('mt-2 font-mono-ed text-2xl font-bold', metrics.dead > 0 ? 'text-red-700' : 'text-ed-ink')}>
+                      {metrics.dead}
+                    </div>
                     <button
-                      key={cat.name}
                       type="button"
-                      onClick={() => setSelectedCategory(isSelected ? null : cat.name)}
-                      className={cn(
-                        'block w-full text-left cursor-pointer p-2 transition-colors',
-                        isSelected ? 'bg-ed-navy-tint' : 'hover:bg-ed-paper-2'
-                      )}
+                      onClick={() => onNavigate('/incidents')}
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-ed-navy hover:underline cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-sans-ed font-medium text-ed-ink truncate">
-                          {cat.name}
-                        </span>
-                        <span className="font-mono-ed tabular-nums text-ed-ink-2">
-                          {cat.availPct.toFixed(2)}%
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-2 bg-ed-paper-3">
-                        <div
-                          className={cn(
-                            'h-full transition-all',
-                            cat.availPct < 95
-                              ? 'bg-ed-red'
-                              : cat.availPct < 99.5
-                                ? 'bg-warning-500'
-                                : 'bg-ed-navy'
-                          )}
-                          style={{ width: `${Math.max(4, cat.availPct)}%` }}
-                        />
-                      </div>
+                      View incidents <ArrowRight size={11} />
                     </button>
+                  </div>
+
+                  <div className="border border-ed-rule bg-ed-surface-2 p-4">
+                    <div className="flex items-center gap-1.5 font-mono-ed text-[11px] uppercase tracking-[0.1em] text-ed-ink-4">
+                      <Gauge size={13} /> Avg Latency
+                    </div>
+                    <div className="mt-2 font-mono-ed text-2xl font-bold text-ed-navy">
+                      {metrics.avgLatency !== null ? `${metrics.avgLatency}ms` : '—'}
+                    </div>
+                    <div className="mt-1 text-xs text-ed-ink-3">Live services</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 1: Stacked Outcomes & Latency Area Chart */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="border border-ed-rule bg-white p-5">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <Eyebrow>Availability Trend</Eyebrow>
+                    <h2 className="font-display text-lg font-bold text-ed-ink flex items-center gap-1.5">
+                      Daily Check Outcomes
+                      <HelpTip text="Hover over any bar to inspect alive vs. dead check counts for that day." />
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono-ed text-[11px]">
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-emerald-700 inline-block" /> Alive</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-red-600 inline-block" /> Dead</span>
+                  </div>
+                </div>
+                {data.dailyTrends.length > 0 ? (
+                  <OutcomesBarChart trends={data.dailyTrends} />
+                ) : (
+                  <div className="py-12 text-center font-mono-ed text-xs text-ed-ink-4">No check history yet.</div>
+                )}
+              </div>
+
+              <div className="border border-ed-rule bg-white p-5">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <Eyebrow>Performance Trend</Eyebrow>
+                    <h2 className="font-display text-lg font-bold text-ed-ink flex items-center gap-1.5">
+                      Response Latency Over Time
+                      <HelpTip text="Mean response time (ms) across all monitored endpoints per day." />
+                    </h2>
+                  </div>
+                  <Clock size={16} className="text-ed-navy" />
+                </div>
+                {data.dailyTrends.length > 0 ? (
+                  <LatencyAreaChart trends={data.dailyTrends} />
+                ) : (
+                  <div className="py-12 text-center font-mono-ed text-xs text-ed-ink-4">No latency history yet.</div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Latency Distribution & Incident Causes Donut */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="border border-ed-rule bg-white p-5">
+                <Eyebrow>Speed Profile</Eyebrow>
+                <h2 className="font-display text-lg font-bold text-ed-ink mb-4">
+                  Latency Distribution
+                </h2>
+                <div className="space-y-3">
+                  {metrics.buckets.map((b) => {
+                    const pct = metrics.total > 0 ? Math.round((b.count / metrics.total) * 100) : 0;
+                    return (
+                      <div key={b.label}>
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="font-medium text-ed-ink">{b.label}</span>
+                          <span className="font-mono-ed font-semibold text-ed-ink">
+                            {b.count} <span className="text-ed-ink-4">({pct}%)</span>
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full bg-ed-surface-2 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${pct}%`, background: b.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="border border-ed-rule bg-white p-5">
+                <Eyebrow>Root Cause Analysis</Eyebrow>
+                <h2 className="font-display text-lg font-bold text-ed-ink mb-4">
+                  Incident Causes ({days}d)
+                </h2>
+                <IncidentDonut causes={data.incidentCauses} />
+              </div>
+            </div>
+
+            {/* Row 3: Category Health Matrix */}
+            <div className="border border-ed-rule bg-white p-5">
+              <SectionHeader
+                title="Category Health Matrix"
+                meta={
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/projects')}
+                    className="inline-flex items-center gap-1 font-mono-ed text-xs font-semibold text-ed-navy hover:underline cursor-pointer"
+                  >
+                    Browse all projects <ArrowRight size={12} />
+                  </button>
+                }
+              />
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {metrics.categories.map((cat) => {
+                  const checked = cat.alive + cat.dead;
+                  const pct = checked > 0 ? Math.round((cat.alive / checked) * 100) : 0;
+                  const avg =
+                    cat.latencies.length > 0
+                      ? Math.round(cat.latencies.reduce((a, b) => a + b, 0) / cat.latencies.length)
+                      : null;
+                  return (
+                    <div key={cat.category} className="border border-ed-rule bg-ed-surface-2 p-4">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="font-semibold text-sm text-ed-ink truncate">{cat.category}</span>
+                        <span className="font-mono-ed text-xs font-bold text-ed-navy">
+                          {checked > 0 ? `${pct}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden flex mb-2.5">
+                        {cat.alive > 0 && (
+                          <div className="h-full bg-emerald-700" style={{ width: `${(cat.alive / cat.total) * 100}%` }} />
+                        )}
+                        {cat.dead > 0 && (
+                          <div className="h-full bg-red-600" style={{ width: `${(cat.dead / cat.total) * 100}%` }} />
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between font-mono-ed text-[11px] text-ed-ink-3">
+                        <span>{cat.alive}/{cat.total} up</span>
+                        <span>{avg !== null ? `${avg}ms` : '—'}</span>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </div>
 
-            {/* Right: Category Comparison Table */}
-            <div className="overflow-x-auto border border-ed-rule bg-white">
-              <table className="h-full w-full border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-ed-ink bg-ed-paper-2 font-mono-ed text-[11px] font-medium uppercase tracking-[0.12em] text-ed-ink-3">
-                    <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3 text-right">Portals</th>
-                    <th className="px-4 py-3 text-right">Count</th>
-                    <th className="px-4 py-3 text-right">Avail %</th>
-                    <th className="px-4 py-3 text-right">Down %</th>
-                    <th className="px-4 py-3 text-right">Avg ms</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ed-rule">
-                  {metrics.categories.map((cat) => {
-                    const isSelected = selectedCategory === cat.name;
-                    return (
-                      <tr
-                        key={cat.name}
-                        onClick={() => setSelectedCategory(isSelected ? null : cat.name)}
-                        className={cn(
-                          'cursor-pointer transition-colors',
-                          isSelected ? 'bg-ed-navy-tint' : 'hover:bg-ed-paper-2/60'
-                        )}
-                      >
-                        <td className="px-4 py-3 font-sans-ed text-sm font-medium text-ed-ink">
-                          {cat.name}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                          {cat.portals}
-                        </td>
-                        <td
-                          className={cn(
-                            'px-4 py-3 text-right font-mono-ed text-xs tabular-nums',
-                            cat.downNow > 0 ? 'text-ed-red-ink font-semibold' : 'text-ed-ink-3'
-                          )}
-                        >
-                          {cat.downNow}
-                        </td>
-                        <td
-                          className={cn(
-                            'px-4 py-3 text-right font-mono-ed text-xs font-medium tabular-nums',
-                            cat.availPct < 95 ? 'text-ed-red' : 'text-success-700'
-                          )}
-                        >
-                          {cat.availPct.toFixed(2)}%
-                        </td>
-                        <td
-                          className={cn(
-                            'px-4 py-3 text-right font-mono-ed text-xs tabular-nums',
-                            cat.downPct > 0 ? 'text-ed-red-ink' : 'text-ed-ink-3'
-                          )}
-                        >
-                          {cat.downPct.toFixed(2)}%
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                          {cat.avgMs != null ? `${cat.avgMs} ms` : '—'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-ed-ink bg-ed-paper-2 font-mono-ed text-xs font-semibold tabular-nums text-ed-ink">
-                    <td className="px-4 py-3 uppercase tracking-[0.12em]">Total / Overall</td>
-                    <td className="px-4 py-3 text-right">{metrics.portalsCount}</td>
-                    <td
-                      className={cn(
-                        'px-4 py-3 text-right',
-                        metrics.currentlyDown > 0 ? 'text-ed-red-ink' : 'text-ed-ink-3'
-                      )}
-                    >
-                      {metrics.currentlyDown}
-                    </td>
-                    <td className="px-4 py-3 text-right text-success-700">
-                      {metrics.availabilityPct != null ? `${metrics.availabilityPct}%` : '—'}
-                    </td>
-                    <td
-                      className={cn(
-                        'px-4 py-3 text-right',
-                        metrics.totalDeadChecks > 0 ? 'text-ed-red-ink' : 'text-ed-ink-3'
-                      )}
-                    >
-                      {metrics.downPct != null ? `${metrics.downPct}%` : '0.00%'}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {metrics.avgLatencyMs != null ? `${metrics.avgLatencyMs} ms` : '—'}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Monitor Spotlights (5x2 #1-#10 Card Grid) */}
-        <section aria-label="Monitor spotlights">
-          <SectionHeader
-            title={selectedCategory ? `Spotlights: ${selectedCategory}` : 'Monitor Spotlights'}
-            meta={
-              <div
-                className="flex flex-nowrap items-stretch border border-ed-ink max-w-full overflow-x-auto"
-                role="group"
-                aria-label="Spotlight sorting"
-              >
-                {([
-                  { key: 'worst', label: 'Worst Performing' },
-                  { key: 'best', label: 'Best Performing' },
-                  { key: 'slowest', label: 'Slowest Latency' },
-                  { key: 'most_checked', label: 'Most Checked' },
-                ] as const).map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setSpotlightMode(tab.key)}
-                    className={cn(
-                      'whitespace-nowrap shrink-0 px-3 py-1.5 font-mono-ed text-[10px] uppercase tracking-[0.12em] cursor-pointer transition-colors',
-                      spotlightMode === tab.key
-                        ? 'bg-ed-navy text-white'
-                        : 'bg-white text-ed-ink-2 hover:bg-ed-navy-tint hover:text-ed-navy'
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+            {/* Row 4: Offline Watchlist + Fastest/Slowest Leaderboard */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="border border-ed-rule bg-white p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <Eyebrow>Attention Needed</Eyebrow>
+                    <h2 className="font-display text-lg font-bold text-ed-ink">Offline Services</h2>
+                  </div>
+                  {metrics.offlineProjects.length > 0 && (
+                    <Flag tone="red">{metrics.offlineProjects.length} Down</Flag>
+                  )}
+                </div>
+                {metrics.offlineProjects.length === 0 ? (
+                  <div className="border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800 font-medium">
+                    All checked services are currently responding normally.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {metrics.offlineProjects.slice(0, 6).map((p) => (
+                      <div key={p.id} className="border border-red-200 bg-red-50/40 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs text-ed-ink truncate">{p.name}</span>
+                          <Flag tone="red">{p.status_code ? `HTTP ${p.status_code}` : 'Timeout'}</Flag>
+                        </div>
+                        <div className="mt-1 font-mono-ed text-[11px] text-ed-ink-4 truncate">
+                          {stripProtocol(p.url)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            }
-          />
 
-          <div className="grid grid-cols-5 gap-4 max-xl:grid-cols-3 max-md:grid-cols-2 max-sm:grid-cols-1">
-            {metrics.spotlights.map((item, idx) => (
-              <a
-                key={item.id}
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex flex-col justify-between border border-ed-rule bg-white p-4 text-ed-ink no-underline transition-colors hover:border-ed-ink"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 font-mono-ed text-[10px] uppercase tracking-[0.12em] text-ed-ink-3">
-                    <span>#{idx + 1}</span>
-                    <Flag tone={item.category === 'Public API' ? 'navy' : 'default'}>
-                      {item.category === 'Public API' ? 'API' : 'Site'}
-                    </Flag>
+              <div className="border border-ed-rule bg-white p-5">
+                <div className="flex items-center gap-1.5 mb-3">
+                  <Zap size={16} className="text-emerald-700" />
+                  <div>
+                    <Eyebrow>Top Performers</Eyebrow>
+                    <h2 className="font-display text-lg font-bold text-ed-ink">Fastest Endpoints</h2>
                   </div>
-                  <h3 className="mt-2.5 font-serif-ed text-base font-semibold leading-snug text-ed-ink line-clamp-2">
-                    {item.name}
-                  </h3>
-                  <p className="mt-1 font-mono-ed text-[11px] text-ed-ink-3 truncate">
-                    {stripProtocol(item.url)}
-                  </p>
                 </div>
-
-                <div className="mt-4 flex items-center justify-between border-t border-ed-rule pt-2.5 font-mono-ed text-xs tabular-nums">
-                  <span
-                    className={cn(
-                      'font-semibold',
-                      item.availPct < 95 ? 'text-ed-red' : 'text-success-700'
-                    )}
-                  >
-                    {item.availPct.toFixed(2)}%
-                  </span>
-                  <span className="text-ed-ink-3">{item.effectiveMs} ms</span>
+                <div className="space-y-2.5">
+                  {metrics.fastest.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 border-b border-ed-rule pb-2 last:border-0">
+                      <span className="text-xs font-medium text-ed-ink truncate">{p.name}</span>
+                      <span className="font-mono-ed text-xs font-bold text-emerald-700 shrink-0">{p.latency_ms}ms</span>
+                    </div>
+                  ))}
+                  {metrics.fastest.length === 0 && (
+                    <div className="text-xs text-ed-ink-4">No live latency data yet.</div>
+                  )}
                 </div>
-              </a>
-            ))}
-          </div>
-        </section>
+              </div>
 
-        {/* 5. Top Incident Causes */}
-        <section aria-label="Incident causes">
-          <div className="border border-ed-rule bg-white p-6">
-            <SectionHeader
-              title="Top Incident Causes"
-              meta={
-                <span className="font-mono-ed text-[11px] uppercase tracking-[0.12em]">
-                  {metrics.totalIncidents} failed checks in window
-                </span>
-              }
-            />
-
-            <div className="grid grid-cols-2 gap-6 max-md:grid-cols-1">
-              {(data?.incidentCauses ?? []).map((cause) => {
-                const pct =
-                  metrics.totalIncidents > 0
-                    ? Math.round((cause.count / metrics.totalIncidents) * 100)
-                    : 0;
-                return (
-                  <div key={cause.key}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-serif-ed font-semibold text-ed-ink">
-                        {cause.label}
-                      </span>
-                      <span className="font-mono-ed text-xs tabular-nums text-ed-ink-2">
-                        {cause.count} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="mt-2 h-2 bg-ed-paper-3">
-                      <div
-                        className="h-full bg-ed-navy transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="mt-1.5 font-sans-ed text-xs text-ed-ink-3">
-                      {cause.description}
-                    </p>
+              <div className="border border-ed-rule bg-white p-5">
+                <div className="flex items-center gap-1.5 mb-3">
+                  <AlertTriangle size={16} className="text-amber-600" />
+                  <div>
+                    <Eyebrow>Watchlist</Eyebrow>
+                    <h2 className="font-display text-lg font-bold text-ed-ink">Slowest Endpoints</h2>
                   </div>
-                );
-              })}
+                </div>
+                <div className="space-y-2.5">
+                  {metrics.slowest.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 border-b border-ed-rule pb-2 last:border-0">
+                      <span className="text-xs font-medium text-ed-ink truncate">{p.name}</span>
+                      <span className="font-mono-ed text-xs font-bold text-amber-700 shrink-0">{p.latency_ms}ms</span>
+                    </div>
+                  ))}
+                  {metrics.slowest.length === 0 && (
+                    <div className="text-xs text-ed-ink-4">No live latency data yet.</div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
-        </section>
+        )}
       </Container>
-    </>
+    </section>
   );
 }
