@@ -490,8 +490,8 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
     const liveSorted = [...projects]
       .filter((p) => p.is_alive === 1 && typeof p.latency_ms === 'number')
       .sort((a, b) => (a.latency_ms ?? 0) - (b.latency_ms ?? 0));
-    const fastest = liveSorted.slice(0, 5);
-    const slowest = [...liveSorted].reverse().slice(0, 5);
+    const fastest = liveSorted.slice(0, 6);
+    const slowest = [...liveSorted].reverse().slice(0, 6);
 
     return {
       total,
@@ -767,20 +767,40 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
               </div>
 
               <div className="border border-ed-rule bg-white p-5">
-                <div className="flex items-center gap-1.5 mb-3">
-                  <Zap size={16} className="text-emerald-700" />
-                  <div>
-                    <Eyebrow>Top Performers</Eyebrow>
-                    <h2 className="font-display text-lg font-bold text-ed-ink">Fastest Endpoints</h2>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Zap size={16} className="text-emerald-700 shrink-0" />
+                    <div>
+                      <Eyebrow>Top Performers</Eyebrow>
+                      <h2 className="font-display text-lg font-bold text-ed-ink">Fastest Endpoints</h2>
+                    </div>
                   </div>
+                  <Flag tone="success">Top {metrics.fastest.length}</Flag>
                 </div>
                 <div className="space-y-2.5">
-                  {metrics.fastest.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between gap-2 border-b border-ed-rule pb-2 last:border-0">
-                      <span className="text-xs font-medium text-ed-ink truncate">{p.name}</span>
-                      <span className="font-mono-ed text-xs font-bold text-emerald-700 shrink-0">{p.latency_ms}ms</span>
-                    </div>
-                  ))}
+                  {metrics.fastest.map((p, idx) => {
+                    const maxFast = Math.max(100, ...(metrics.fastest.map((x) => x.latency_ms ?? 0)));
+                    const barPct = Math.max(8, Math.round(((p.latency_ms ?? 0) / maxFast) * 100));
+                    return (
+                      <div key={p.id} className="border border-emerald-200/80 bg-emerald-50/30 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs text-ed-ink truncate">
+                            <span className="font-mono-ed text-emerald-700 mr-1.5">#{idx + 1}</span>
+                            {p.name}
+                          </span>
+                          <Flag tone="success">{p.latency_ms}ms</Flag>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-3">
+                          <span className="font-mono-ed text-[11px] text-ed-ink-4 truncate">
+                            {stripProtocol(p.url)}
+                          </span>
+                          <div className="w-20 h-1.5 bg-emerald-100 rounded-full overflow-hidden shrink-0">
+                            <div className="h-full bg-emerald-700 rounded-full" style={{ width: `${barPct}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                   {metrics.fastest.length === 0 && (
                     <div className="text-xs text-ed-ink-4">No live latency data yet.</div>
                   )}
@@ -788,20 +808,42 @@ export function OverviewPage({ onNavigate }: { onNavigate: (path: RoutePath) => 
               </div>
 
               <div className="border border-ed-rule bg-white p-5">
-                <div className="flex items-center gap-1.5 mb-3">
-                  <AlertTriangle size={16} className="text-amber-600" />
-                  <div>
-                    <Eyebrow>Watchlist</Eyebrow>
-                    <h2 className="font-display text-lg font-bold text-ed-ink">Slowest Endpoints</h2>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                    <div>
+                      <Eyebrow>Watchlist</Eyebrow>
+                      <h2 className="font-display text-lg font-bold text-ed-ink">Slowest Endpoints</h2>
+                    </div>
                   </div>
+                  <Flag tone="default">Top {metrics.slowest.length}</Flag>
                 </div>
                 <div className="space-y-2.5">
-                  {metrics.slowest.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between gap-2 border-b border-ed-rule pb-2 last:border-0">
-                      <span className="text-xs font-medium text-ed-ink truncate">{p.name}</span>
-                      <span className="font-mono-ed text-xs font-bold text-amber-700 shrink-0">{p.latency_ms}ms</span>
-                    </div>
-                  ))}
+                  {metrics.slowest.map((p, idx) => {
+                    const maxSlow = Math.max(500, ...(metrics.slowest.map((x) => x.latency_ms ?? 0)));
+                    const barPct = Math.max(12, Math.round(((p.latency_ms ?? 0) / maxSlow) * 100));
+                    return (
+                      <div key={p.id} className="border border-amber-200/80 bg-amber-50/30 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs text-ed-ink truncate">
+                            <span className="font-mono-ed text-amber-700 mr-1.5">#{idx + 1}</span>
+                            {p.name}
+                          </span>
+                          <span className="font-mono-ed text-[11px] font-bold px-2 py-0.5 bg-amber-100 text-amber-800 shrink-0">
+                            {p.latency_ms}ms
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-3">
+                          <span className="font-mono-ed text-[11px] text-ed-ink-4 truncate">
+                            {stripProtocol(p.url)}
+                          </span>
+                          <div className="w-20 h-1.5 bg-amber-100 rounded-full overflow-hidden shrink-0">
+                            <div className="h-full bg-amber-600 rounded-full" style={{ width: `${barPct}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                   {metrics.slowest.length === 0 && (
                     <div className="text-xs text-ed-ink-4">No live latency data yet.</div>
                   )}
